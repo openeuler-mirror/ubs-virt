@@ -10,6 +10,7 @@
 * See the Mulan PSL v2 for more details.
 */
 #include "../include/config.h"
+#include <ctype.h>
 #include <limits.h>
 
 #define TEN_BASE 10
@@ -162,6 +163,11 @@ int load_uint64(const char *key, const char *value, uint64_t *ret_value)
 {
     CHECK_COND_RETURN_ERROR_CODE(((key == NULL) || (value == NULL) || (ret_value == NULL)),
                                  "Input para contains NULL!");
+    const char *number = value;
+    while (isspace((unsigned char)*number)) {
+        ++number;
+    }
+    CHECK_COND_RETURN_ERROR_CODE(*number == '-', "Negative value for unsigned config: %s, value: %s.", key, value);
     errno = 0;
     char *endptr = NULL;
     unsigned long long result = strtoull(value, &endptr, TEN_BASE);
@@ -224,6 +230,7 @@ int load_config(const char *file_path)
 
     reset_config();
     bool invalid_compute_setting = false;
+    bool invalid_memory_setting = false;
 
     while (fgets(buffer, sizeof(buffer), file) != NULL) {
         size_t pos = 0; // Cur position in the buffer
@@ -260,6 +267,9 @@ int load_config(const char *file_path)
             if (strcmp(key, OPTION_AICORE_QUOTA) == 0 || strcmp(key, OPTION_SCHEDULING_POLICY) == 0) {
                 invalid_compute_setting = true;
             }
+            if (strcmp(key, OPTION_MEMORY_REQUEST) == 0 || strcmp(key, OPTION_MEMORY_LIMIT) == 0) {
+                invalid_memory_setting = true;
+            }
         }
     }
     if (fclose(file) != 0) {
@@ -267,6 +277,10 @@ int load_config(const char *file_path)
     }
     if (invalid_compute_setting && config.vnpu_priority == VNPU_PRIORITY_HIGH) {
         LOG_ERROR("Invalid aicore-quota or scheduling-policy in high-priority config");
+        return ENPU_FAIL;
+    }
+    if (invalid_memory_setting) {
+        LOG_ERROR("Invalid memory-request or memory-limit in config");
         return ENPU_FAIL;
     }
     if (!check_config()) {
