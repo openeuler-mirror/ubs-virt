@@ -149,8 +149,16 @@ TEST(CalcLimitedAicoreTest, HandlesBoundariesAndRoundsUpToOne)
     EXPECT_EQ(mcs_calc_limited_aicore(-1, 50), 0);
     EXPECT_EQ(mcs_calc_limited_aicore(32, 0), 0);
     EXPECT_EQ(mcs_calc_limited_aicore(32, -1), 0);
+    EXPECT_EQ(mcs_calc_limited_aicore(32, 101), 0);
     EXPECT_EQ(mcs_calc_limited_aicore(1, 1), 1);
     EXPECT_EQ(mcs_calc_limited_aicore(32, 1), 1);
     EXPECT_EQ(mcs_calc_limited_aicore(32, 50), 16);
     EXPECT_EQ(mcs_calc_limited_aicore(32, 100), 32);
+}
+
+TEST(CalcLimitedAicoreTest, UsesWideIntermediateForLargeCounts)
+{
+    EXPECT_EQ(mcs_calc_limited_aicore(21474837, 100), 21474837);
+    EXPECT_EQ(mcs_calc_limited_aicore(INT32_MAX, 100), INT32_MAX);
+    EXPECT_EQ(mcs_calc_limited_aicore(INT32_MAX, 50), INT32_MAX / 2);
 }

@@ -225,13 +225,13 @@ int mcs_load_config(const char *file_path, mcs_config_t *cfg)
 
 int32_t mcs_calc_limited_aicore(int32_t physical_count, int32_t quota_percent)
 {
-    if (physical_count <= 0 || quota_percent <= 0) {
+    if (physical_count <= 0 || quota_percent < MCS_MIN_AICORE_QUOTA || quota_percent > MCS_MAX_AICORE_QUOTA) {
         return 0;
     }
-    int32_t result = physical_count * quota_percent / 100;
+    int64_t result = (int64_t)physical_count * quota_percent / 100;
     /* At least 1 aicore */
     if (result < 1) {
         result = 1;
     }
-    return result;
+    return (int32_t)result;
 }
