@@ -23,6 +23,7 @@ extern "C" {
 extern int g_stub_symbols_available;
 extern int g_stub_dlopen_calls;
 extern int g_stub_dlsym_calls;
+extern int g_stub_default_dlsym_calls;
 extern int g_stub_set_device_return;
 extern int g_stub_core_count_return;
 extern int g_stub_device_info_return;

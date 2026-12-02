@@ -124,10 +124,7 @@ static void load_runtime_functions(void)
 
     extern rt_entry_t rt_library_entry[];
     for (int32_t i = 0; i < RUNTIME_ENTRY_END; i++) {
-        rt_library_entry[i].func_ptr = dlsym(RTLD_DEFAULT, rt_library_entry[i].name);
-        if (rt_library_entry[i].func_ptr == NULL) {
-            rt_library_entry[i].func_ptr = dlsym(RTLD_NEXT, rt_library_entry[i].name);
-        }
+        rt_library_entry[i].func_ptr = dlsym(RTLD_NEXT, rt_library_entry[i].name);
         if (rt_library_entry[i].func_ptr == NULL && runtime_available) {
             rt_library_entry[i].func_ptr = dlsym(g_runtime_handle, rt_library_entry[i].name);
         }

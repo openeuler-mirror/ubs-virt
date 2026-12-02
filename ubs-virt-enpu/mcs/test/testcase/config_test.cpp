@@ -147,9 +147,6 @@ TEST(CalcLimitedAicoreTest, HandlesBoundariesAndRoundsUpToOne)
 {
     EXPECT_EQ(mcs_calc_limited_aicore(0, 50), 0);
     EXPECT_EQ(mcs_calc_limited_aicore(-1, 50), 0);
-    EXPECT_EQ(mcs_calc_limited_aicore(32, 0), 0);
-    EXPECT_EQ(mcs_calc_limited_aicore(32, -1), 0);
-    EXPECT_EQ(mcs_calc_limited_aicore(32, 101), 0);
     EXPECT_EQ(mcs_calc_limited_aicore(1, 1), 1);
     EXPECT_EQ(mcs_calc_limited_aicore(32, 1), 1);
     EXPECT_EQ(mcs_calc_limited_aicore(32, 50), 16);

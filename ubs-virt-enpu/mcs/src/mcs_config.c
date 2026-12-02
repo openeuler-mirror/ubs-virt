@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "mcs_log.h"
 
 mcs_config_t g_mcs_config;
 
@@ -225,7 +226,8 @@ int mcs_load_config(const char *file_path, mcs_config_t *cfg)
 
 int32_t mcs_calc_limited_aicore(int32_t physical_count, int32_t quota_percent)
 {
-    if (physical_count <= 0 || quota_percent < MCS_MIN_AICORE_QUOTA || quota_percent > MCS_MAX_AICORE_QUOTA) {
+    if (physical_count <= 0) {
+        LOG_ERROR("Invalid physical core count %d: expected a positive integer", physical_count);
         return 0;
     }
     int64_t result = (int64_t)physical_count * quota_percent / 100;

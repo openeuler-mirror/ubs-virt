@@ -49,6 +49,7 @@ TEST(RtApiTest, ConcurrentLoadsInitializeOnlyOnce)
     EXPECT_EQ(failures.load(), 0);
     EXPECT_EQ(g_stub_dlopen_calls, 1);
     EXPECT_EQ(g_stub_dlsym_calls, kRealFunctionCount + RUNTIME_ENTRY_END);
+    EXPECT_EQ(g_stub_default_dlsym_calls, 0);
 }
 
 TEST(RtApiTest, ResolvesAllRealFunctionsAndHookTableEntries)
