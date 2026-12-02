@@ -11,14 +11,50 @@
  */
 
 #include <gtest/gtest.h>
+#include <atomic>
+#include <thread>
+#include <vector>
 #include "mcs_rtapi.h"
 #include "runtime_hook.h"
 #include "runtime_stub.h"
 
+TEST(RtApiTest, ConcurrentLoadsInitializeOnlyOnce)
+{
+    reset_runtime_stub();
+    constexpr int kThreadCount = 16;
+    constexpr int kCallsPerThread = 32;
+    constexpr int kRealFunctionCount = 20;
+    std::atomic<bool> start{false};
+    std::atomic<int> failures{0};
+    std::vector<std::thread> threads;
+    threads.reserve(kThreadCount);
+
+    for (int i = 0; i < kThreadCount; ++i) {
+        threads.emplace_back([&]() {
+            while (!start.load(std::memory_order_acquire)) {}
+            for (int j = 0; j < kCallsPerThread; ++j) {
+                load_rt_libraries();
+            }
+            if (real_rtSetDevice == nullptr) {
+                failures++;
+            }
+        });
+    }
+
+    start.store(true, std::memory_order_release);
+    for (auto &thread : threads) {
+        thread.join();
+    }
+
+    EXPECT_EQ(failures.load(), 0);
+    EXPECT_EQ(g_stub_dlopen_calls, 1);
+    EXPECT_EQ(g_stub_dlsym_calls, kRealFunctionCount + RUNTIME_ENTRY_END);
+}
+
 TEST(RtApiTest, ResolvesAllRealFunctionsAndHookTableEntries)
 {
     reset_runtime_stub();
-    load_real_functions();
+    load_rt_libraries();
     EXPECT_NE(real_rtSetDevice, nullptr);
     EXPECT_NE(real_rtGetDeviceInfo, nullptr);
     EXPECT_NE(real_rtGetAiCoreCount, nullptr);
@@ -47,7 +83,12 @@ TEST(RtApiTest, ResolvesAllRealFunctionsAndHookTableEntries)
 
 TEST(RtApiTest, RepeatedLoadsKeepResolvedPointers)
 {
-    load_real_functions();
+    int dlopen_calls = g_stub_dlopen_calls;
+    int dlsym_calls = g_stub_dlsym_calls;
+
     load_rt_libraries();
-    SUCCEED();
+    load_rt_libraries();
+
+    EXPECT_EQ(g_stub_dlopen_calls, dlopen_calls);
+    EXPECT_EQ(g_stub_dlsym_calls, dlsym_calls);
 }

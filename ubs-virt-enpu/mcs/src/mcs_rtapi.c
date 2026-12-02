@@ -13,6 +13,7 @@
 #include "mcs_rtapi.h"
 
 #include <dlfcn.h>
+#include <pthread.h>
 
 #include "mcs_log.h"
 #include "runtime_hook.h"
@@ -39,12 +40,13 @@ rtsLaunchKernelWithHostArgs_fn real_rtsLaunchKernelWithHostArgs = NULL;
 rtLaunchKernelWithArgsArray_fn real_rtLaunchKernelWithArgsArray = NULL;
 rtsGetResInCurrentThread_fn real_rtsGetResInCurrentThread = NULL;
 
-/* Runtime library handle used as a fallback symbol source. Obtained lazily:
- * in a normal LD_PRELOAD deployment the runtime is already loaded (the app
- * links it), so dlopen simply returns the existing handle. RTLD_NEXT alone
- * is not reliable here: some runtime symbols are provided by dependency
- * libraries that are not always reachable from libmcs's link-map node. */
+/* Runtime library handle used as a fallback symbol source. In a normal
+ * LD_PRELOAD deployment the runtime is already loaded (the app links it), so
+ * dlopen simply returns the existing handle. RTLD_NEXT alone is not reliable
+ * here: some runtime symbols are provided by dependency libraries that are
+ * not always reachable from libmcs's link-map node. */
 static void *g_runtime_handle = NULL;
+static pthread_once_t g_runtime_once = PTHREAD_ONCE_INIT;
 
 static void *mcs_open_runtime(void)
 {
@@ -64,68 +66,8 @@ static void *mcs_open_runtime(void)
     return g_runtime_handle;
 }
 
-/* When the runtime library cannot be loaded at all (e.g. very early startup),
- * symbol lookups cannot succeed yet. Retry that failing state at most once
- * per window: an unthrottled retry adds hundreds of microseconds to every
- * intercepted call (each missing symbol walks the ld.so exception path). */
-static int mcs_retry_window_open(void)
+static void load_runtime_functions(void)
 {
-    static struct timespec last;
-    static int have_last = 0;
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    if (!have_last || now.tv_sec - last.tv_sec >= 2) {
-        last = now;
-        have_last = 1;
-        return 1;
-    }
-    return 0;
-}
-
-void load_rt_libraries(void)
-{
-    /* Resolve each entry at most once per process (or once per retry window
-     * while the runtime library is not loadable yet, e.g. early startup).
-     * Re-scanning the table on every intercepted API call is prohibitively
-     * expensive: many of these symbols do not exist in current runtime
-     * releases, and each failed dlsym walks the ld.so exception path
-     * (~10us), adding hundreds of microseconds of pure overhead to every
-     * runtime call that passes through the intercepts (measured as a ~2x
-     * end-to-end slowdown). */
-    static uint8_t attempted[RUNTIME_ENTRY_END];
-
-    int runtime_available = (mcs_open_runtime() != NULL);
-    if (!runtime_available && !mcs_retry_window_open()) {
-        return;
-    }
-
-    extern rt_entry_t rt_library_entry[];
-    for (int32_t i = 0; i < RUNTIME_ENTRY_END; i++) {
-        if (rt_library_entry[i].func_ptr == NULL) {
-            if (!runtime_available && attempted[i]) {
-                continue;
-            }
-            attempted[i] = 1;
-            rt_library_entry[i].func_ptr = dlsym(RTLD_DEFAULT, rt_library_entry[i].name);
-            if (rt_library_entry[i].func_ptr == NULL) {
-                rt_library_entry[i].func_ptr = dlsym(RTLD_NEXT, rt_library_entry[i].name);
-            }
-            if (rt_library_entry[i].func_ptr == NULL && runtime_available) {
-                rt_library_entry[i].func_ptr = dlsym(g_runtime_handle, rt_library_entry[i].name);
-            }
-        }
-    }
-}
-
-void load_real_functions(void)
-{
-    /* Each real_* pointer is resolved at most once per process (or retried
-     * while the runtime library is not loadable yet, e.g. early startup).
-     * Re-running dlsym(RTLD_NEXT) on every intercepted API call is
-     * prohibitively expensive: symbols the runtime does not export fail in
-     * the ld.so exception path (~10us each, hundreds of microseconds per
-     * call in total), which showed up as a ~2x end-to-end slowdown. */
-    static uint32_t attempted = 0; /* bit i -> fn index below */
     static const char *const kNames[] = {
         "rtSetDevice",
         "rtGetDeviceInfo",
@@ -171,27 +113,28 @@ void load_real_functions(void)
         (void **)&real_rtLaunchKernelWithArgsArray,
         (void **)&real_rtsGetResInCurrentThread,
     };
-
     int runtime_available = (mcs_open_runtime() != NULL);
-    if (!runtime_available && !mcs_retry_window_open()) {
-        /* Populate common hook table (rt_library_entry[]) for memory hooks */
-        load_rt_libraries();
-        return;
-    }
 
     for (int i = 0; i < n_fns; i++) {
-        if (*fns[i] != NULL || (attempted & (1u << i)) != 0) {
-            continue;
-        }
         *fns[i] = dlsym(RTLD_NEXT, kNames[i]);
         if (*fns[i] == NULL && runtime_available) {
             *fns[i] = dlsym(g_runtime_handle, kNames[i]);
         }
-        if (*fns[i] == NULL) {
-            attempted |= (1u << i); /* stop retrying until the next window */
-        }
     }
 
-    /* Populate common hook table (rt_library_entry[]) for memory hooks */
-    load_rt_libraries();
+    extern rt_entry_t rt_library_entry[];
+    for (int32_t i = 0; i < RUNTIME_ENTRY_END; i++) {
+        rt_library_entry[i].func_ptr = dlsym(RTLD_DEFAULT, rt_library_entry[i].name);
+        if (rt_library_entry[i].func_ptr == NULL) {
+            rt_library_entry[i].func_ptr = dlsym(RTLD_NEXT, rt_library_entry[i].name);
+        }
+        if (rt_library_entry[i].func_ptr == NULL && runtime_available) {
+            rt_library_entry[i].func_ptr = dlsym(g_runtime_handle, rt_library_entry[i].name);
+        }
+    }
+}
+
+void load_rt_libraries(void)
+{
+    (void)pthread_once(&g_runtime_once, load_runtime_functions);
 }

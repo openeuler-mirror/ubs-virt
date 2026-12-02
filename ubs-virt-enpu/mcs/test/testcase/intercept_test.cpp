@@ -162,6 +162,19 @@ TEST_F(EarlyInterceptTest, SetDeviceRejectsSharedMemoryFailure)
     EXPECT_EQ(rtSetDevice(0), -1);
 }
 
+TEST_F(EarlyInterceptTest, DeviceInfoLoadsRuntimeBeforeInitialization)
+{
+    /* Re-exec so the process-global pthread_once and real_* pointers start uninitialized. */
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        {
+            int64_t value = 0;
+            rtError_t ret = rtGetDeviceInfo(0, MCS_MODULE_TYPE_AICORE, MCS_INFO_TYPE_CORE_NUM, &value);
+            _exit(ret == 0 && value == 32 ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0), "");
+}
+
 TEST_F(EarlyInterceptTest, ResourceQueryPassesThroughBeforeInitialization)
 {
     uint32_t value = 0;

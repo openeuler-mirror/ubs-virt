@@ -153,7 +153,7 @@ static int mcs_do_init(int32_t dev_id)
 
 __attribute__((visibility("default"))) rtError_t rtSetDevice(int32_t devId)
 {
-    load_real_functions();
+    load_rt_libraries();
     LOG_INFO("rtSetDevice(%d) intercepted - attempting MCS init", devId);
     if (mcs_do_init(devId) != 0) {
         /* Refuse service, like vcann-rt: a broken config (missing keys,
@@ -177,6 +177,8 @@ __attribute__((visibility("default"))) rtError_t rtSetDevice(int32_t devId)
 __attribute__((visibility("default"))) rtError_t rtGetDeviceInfo(uint32_t deviceId, int32_t moduleType,
                                                                  int32_t infoType, int64_t *val)
 {
+    load_rt_libraries();
+
     /* If MCS handles this query, return limited count */
     if (g_mcs_initialized) {
         mcs_rtError_t ret = mcs_rtGetDeviceInfo_hook(deviceId, moduleType, infoType, val);
@@ -241,7 +243,7 @@ static uint32_t mcs_lazy_limited_aicube(void)
  */
 __attribute__((visibility("default"))) rtError_t rtGetAiCoreCount(uint32_t *aiCoreCnt)
 {
-    load_real_functions();
+    load_rt_libraries();
 
     if (aiCoreCnt == NULL) {
         return -1;
@@ -565,7 +567,7 @@ __attribute__((visibility("default"))) rtError_t rtLaunchKernelWithArgsArray(voi
  * ------------------------------------------------------------------------- */
 __attribute__((visibility("default"))) rtError_t rtsGetResInCurrentThread(int32_t type, uint32_t *value)
 {
-    load_real_functions();
+    load_rt_libraries();
 
     if (value == NULL) {
         return -1;
