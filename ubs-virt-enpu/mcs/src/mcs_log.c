@@ -411,10 +411,12 @@ int update_log_file(void)
     ret = strncpy_s(g_log_config.log_path, sizeof(g_log_config.log_path), log_path, strlen(log_path));
     CHECK_COND_RETURN_ERROR_CODE_LOG(ret != 0, "Failed to set g_log_config.log_path %s.", log_path);
 
-    if (creat(g_log_config.log_path, LOG_FILE_RIGHT) < 0) {
+    int fd = open(g_log_config.log_path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, LOG_FILE_RIGHT);
+    if (fd < 0) {
         perror("[eNPU] update log file error: Create new log file");
         return ENPU_FAIL;
     }
+    close(fd);
     return ENPU_SUCCESS;
 }
 
