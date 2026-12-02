@@ -10,8 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
+#include <signal.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -139,4 +146,50 @@ TEST(SharedMemoryTest, InitializesMapsAndCleansUpState)
     mcs_shm_cleanup(nullptr, nullptr);
     mcs_shm_cleanup(name.c_str(), state);
     mcs_shm_cleanup(nullptr, second);
+}
+
+TEST(SharedMemoryTest, RecoversAfterInitializerExits)
+{
+    std::string name = "/mcs-ut-interrupted-" + std::to_string(getpid());
+    pid_t interrupted = fork();
+    if (interrupted == 0) {
+        int fd = shm_open(name.c_str(), O_CREAT | O_RDWR, S_IWUSR | S_IRUSR);
+        if (fd == -1 || flock(fd, LOCK_EX) != 0 || ftruncate(fd, sizeof(mcs_shared_state_t)) != 0) {
+            _exit(1);
+        }
+        void *addr = mmap(nullptr, sizeof(mcs_shared_state_t), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (addr == MAP_FAILED) {
+            _exit(2);
+        }
+        auto *state = static_cast<mcs_shared_state_t *>(addr);
+        state->high_launch_count = 42;
+        __atomic_store_n(&state->magic_number, MCS_MAGIC_INITIALIZING, __ATOMIC_RELEASE);
+        _exit(0);
+    }
+    ASSERT_NE(interrupted, -1);
+
+    int interrupted_status = 0;
+    ASSERT_EQ(waitpid(interrupted, &interrupted_status, 0), interrupted);
+    ASSERT_TRUE(WIFEXITED(interrupted_status));
+    ASSERT_EQ(WEXITSTATUS(interrupted_status), 0);
+
+    pid_t recovery = fork();
+    if (recovery == 0) {
+        alarm(2);
+        mcs_shared_state_t *state = nullptr;
+        if (mcs_shm_init(name.c_str(), &state) != 0 || state == nullptr ||
+            state->magic_number != MCS_MAGIC_INITIALIZED || state->high_launch_count != 0) {
+            _exit(1);
+        }
+        mcs_shm_cleanup(nullptr, state);
+        _exit(0);
+    }
+    ASSERT_NE(recovery, -1);
+
+    int recovery_status = 0;
+    pid_t waited = waitpid(recovery, &recovery_status, 0);
+    mcs_shm_cleanup(name.c_str(), nullptr);
+    ASSERT_EQ(waited, recovery);
+    ASSERT_TRUE(WIFEXITED(recovery_status));
+    EXPECT_EQ(WEXITSTATUS(recovery_status), 0);
 }
