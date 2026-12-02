@@ -16,6 +16,7 @@ list(APPEND SRC_LIST
 
 set(SECURE_COMPILE_OPTIONS
     -O2
+    -D_FORTIFY_SOURCE=2
     -Wall
     -Wextra
     -Wformat-nonliteral
@@ -23,8 +24,8 @@ set(SECURE_COMPILE_OPTIONS
     -Wformat-y2k
     -Wfloat-equal
     -std=gnu11
-    -fPIC
     -fstack-protector-strong
+    -ftrapv
     -fvisibility=hidden
     -fno-common
 )
@@ -53,7 +54,7 @@ target_include_directories(vruntime PRIVATE
     ${RUNTIME_ABI_INCLUDE_DIR}
 )
 target_link_libraries(vruntime PRIVATE ${LINK_LIBS} c_sec)
-target_compile_options(vruntime PRIVATE ${SECURE_COMPILE_OPTIONS})
+target_compile_options(vruntime PRIVATE ${SECURE_COMPILE_OPTIONS} -fPIC)
 target_compile_definitions(vruntime PRIVATE _GLIBCXX_USE_CXX11_ABI=0)
 
 add_executable(enpu-monitor src/tools/monitor.c ${SRC_LIST}
@@ -64,6 +65,7 @@ add_custom_command(
 )
 
 target_link_options(enpu-monitor PRIVATE
+    -pie
     -Wl,-z,relro,-z,now,-z,noexecstack
     -s
 )
@@ -74,7 +76,7 @@ target_include_directories(enpu-monitor PRIVATE
     ${RUNTIME_ABI_INCLUDE_DIR}
 )
 target_link_libraries(enpu-monitor PRIVATE ${LINK_LIBS} c_sec)
-target_compile_options(enpu-monitor PRIVATE ${SECURE_COMPILE_OPTIONS})
+target_compile_options(enpu-monitor PRIVATE ${SECURE_COMPILE_OPTIONS} -fPIE)
 target_compile_definitions(enpu-monitor PRIVATE _GLIBCXX_USE_CXX11_ABI=0)
 
 option(BUILD_TESTS "Build tests" OFF)

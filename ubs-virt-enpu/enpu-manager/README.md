@@ -141,7 +141,7 @@ ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.1.0 \
 
 RPM 中的 `libvruntime.so` 归 `root:root` 所有。按当前构建权限，非 root 用户无法直接预加载这份库；开发调试可使用下文的手动安装方式为业务用户提供可读的库。可用 `rpm -qplv ./enpu-manager-1.0.0-1.aarch64.rpm` 核对实际 RPM 中各文件的权限。
 
-RPM 中的 `enpu-manager` 主程序内置 `$ORIGIN/../lib` 搜索路径，会从相邻的 `lib/` 目录加载核心库，安装后无需为核心库单独配置 `LD_LIBRARY_PATH`。
+RPM 安装的 systemd 服务通过 `LD_LIBRARY_PATH` 加载 `/opt/enpu/enpu-manager/lib` 中的核心库。
 
 ```shell
 sudo dnf install enpu-manager-*.rpm
@@ -288,11 +288,11 @@ systemctl cat enpu-manager.service
 sudo systemctl edit enpu-manager.service
 ```
 
-在覆盖配置的 `[Service]` 段添加以下内容。将 `/usr/local/Ascend/cann-9.1.0/lib64` 替换为实际安装的目标版本库目录。`Environment=` 会覆盖原有的 `LD_LIBRARY_PATH`，请保留原配置中的 Driver 库目录。RPM 服务使用 `ExecStart=/opt/enpu/enpu-manager/bin/enpu-manager`。从旧 RPM 升级时，若已有 drop-in 覆盖了 `ExecStart`，请核对实际启动路径。
+在覆盖配置的 `[Service]` 段添加以下内容。将 `/usr/local/Ascend/cann-9.1.0/lib64` 替换为实际安装的目标版本库目录。`Environment=` 会覆盖原有的 `LD_LIBRARY_PATH`，请保留原配置中的 Driver 库目录。下面的示例适用于 RPM，包含核心库目录 `/opt/enpu/enpu-manager/lib`。使用 DEB 时，从示例中去掉这个目录。RPM 服务使用 `ExecStart=/opt/enpu/enpu-manager/bin/enpu-manager`。从旧 RPM 升级时，若已有 drop-in 覆盖了 `ExecStart`，请核对实际启动路径。
 
 ```ini
 [Service]
-Environment="LD_LIBRARY_PATH=/usr/local/Ascend/cann-9.1.0/lib64:/usr/local/Ascend/driver/lib64/driver"
+Environment="LD_LIBRARY_PATH=/opt/enpu/enpu-manager/lib:/usr/local/Ascend/cann-9.1.0/lib64:/usr/local/Ascend/driver/lib64/driver"
 ```
 
 保存后重启服务，检查生效的库路径和启动命令：
@@ -315,11 +315,18 @@ enpu-manager
 手动启动时，在命令前设置 `LD_LIBRARY_PATH` 即可为这次启动指定 CANN 运行时库目录。以下以 RPM 安装的二进制和 CANN 9.1.0 为例：
 
 ```shell
-LD_LIBRARY_PATH="/usr/local/Ascend/cann-9.1.0/lib64:/usr/local/Ascend/driver/lib64/driver" \
+LD_LIBRARY_PATH="/opt/enpu/enpu-manager/lib:/usr/local/Ascend/cann-9.1.0/lib64:/usr/local/Ascend/driver/lib64/driver" \
   /opt/enpu/enpu-manager/bin/enpu-manager
 ```
 
-请按实际安装位置替换 CANN 和 Driver 库目录。如果使用 DEB，请执行 `/usr/bin/enpu-manager`。如果直接运行源码编译产物，请使用 `standalone/build/output/enpu-manager` 的实际路径。手动部署的 `libenpu_manager.so` 或 `libcjson.so.1` 位于动态加载器的搜索路径之外时，请在 `LD_LIBRARY_PATH` 中加入对应目录。
+请按实际安装位置替换 CANN 和 Driver 库目录。如果使用 DEB，请从示例中去掉 RPM 核心库目录，并执行 `/usr/bin/enpu-manager`。手动部署的 `libenpu_manager.so` 或 `libcjson.so.1` 位于动态加载器的搜索路径之外时，请在 `LD_LIBRARY_PATH` 中加入对应目录。
+
+直接运行源码构建产物时，在 `ubs-virt-enpu/enpu-manager` 目录执行以下命令。它为本次启动加入核心库构建目录，并保留已有的库搜索路径。
+
+```bash
+LD_LIBRARY_PATH="$PWD/core/build/output${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  ./standalone/build/output/enpu-manager
+```
 
 启动后通过下方 UDS 请求确认服务可用。
 
@@ -1291,7 +1298,7 @@ vNPU 分配成功后，enpu-manager 会在宿主机侧生成 vCANN-RT 所需的�
 | `ENPU_ASCEND_DRIVER_PATH` | RPM / DEB 打包 | `/usr/local/Ascend` | 部署机器上包含 `driver` 子目录的目录，用于生成包内服务的 Driver 库路径。 |
 | `ASCEND_HOME_PATH` | RPM / DEB 打包 | `/usr/local/Ascend/cann` | 可选。指定 CANN 安装目录，打包脚本使用其 `lib64` 目录生成包内服务的 CANN 库路径。 |
 
-> 通过 RPM / DEB 包安装并使用默认 CANN 路径时，无需手动配置 `LD_LIBRARY_PATH`。如需选择其他版本，请参见[指定 CANN 运行时版本](#select-cann-runtime)。手动安装时需自行保证 `libenpu_manager.so`、`libcjson.so.1` 等可被加载。
+> 通过 RPM / DEB 包安装并使用 systemd 启动时，服务会设置 `LD_LIBRARY_PATH`。如需选择其他版本或从命令行直接启动，请参见[指定 CANN 运行时版本](#select-cann-runtime)。手动安装时需自行保证 `libenpu_manager.so`、`libcjson.so.1` 等可被加载。
 
 ## 约束
 

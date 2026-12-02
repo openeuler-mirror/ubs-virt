@@ -17,8 +17,10 @@ file(GLOB_RECURSE HEADER_FILES include/*.h)
 set(COMPILE_OPTIONS
     -Wall
     -O2
+    -D_FORTIFY_SOURCE=2
     -fPIC
     -fstack-protector-strong
+    -ftrapv
 )
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/securec.cmake)
@@ -41,6 +43,7 @@ target_include_directories(enpu_manager
 )
 
 target_link_libraries(enpu_manager PRIVATE ${LINK_LIBS})
+target_link_options(enpu_manager PRIVATE -Wl,-z,relro,-z,now -s)
 target_compile_options(enpu_manager PRIVATE ${COMPILE_OPTIONS})
 
 option(BUILD_TESTS "Build unit tests" OFF)

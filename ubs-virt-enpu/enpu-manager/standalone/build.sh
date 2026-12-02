@@ -18,12 +18,11 @@ CORE_LIB="${CORE_DIR}/build/output/libenpu_manager.so"
 OUTPUT_DIR="${SCRIPT_DIR}/build/output"
 
 CC=${CC:-gcc}
-CFLAGS=(-Wall -O2 -fPIC)
-RUNPATH=${ENPU_MANAGER_RUNPATH:-'$ORIGIN/../../../core/build/output'}
+CFLAGS=(-Wall -O2 -D_FORTIFY_SOURCE=2 -fPIC -fPIE -fstack-protector-strong -ftrapv)
+COMMON_LDFLAGS=(-pie -s -Wl,-z,relro,-z,now,-z,noexecstack)
 
 INCLUDES=(-I"${CORE_DIR}/include" -I"${SCRIPT_DIR}/api" -I"${SCRIPT_DIR}/../../common/include")
 LDFLAGS=(-L"${CORE_DIR}/build/output"
-    -Wl,-rpath,"${RUNPATH}"
     -lenpu_manager -lcjson -lpthread)
 
 if [[ ! -f "${CORE_LIB}" ]]; then
@@ -53,7 +52,7 @@ echo "[INFO] Building enpu-manager..."
     "${SCRIPT_DIR}/api/resource_format.c" \
     "${SCRIPT_DIR}/cmd/enpu_manager_main.c" \
     -o "${OUTPUT_DIR}/enpu-manager" \
-    "${LDFLAGS[@]}"
+    "${COMMON_LDFLAGS[@]}" "${LDFLAGS[@]}"
 
 if [[ $? -ne 0 ]]; then
     echo "[ERROR] Failed to build enpu-manager"
@@ -65,7 +64,7 @@ echo "[INFO] Building enpu-cli..."
 "${CC}" "${CFLAGS[@]}" -I"${SCRIPT_DIR}/cmd" -I"${SECUREC_INCLUDE}" -I"${SCRIPT_DIR}/../../common/include" \
     "${SCRIPT_DIR}/cmd/cli.c" \
     "${SCRIPT_DIR}/../../common/src/allocation_id.c" \
-    -o "${OUTPUT_DIR}/enpu-cli" "${SECUREC_LIBRARY}"
+    -o "${OUTPUT_DIR}/enpu-cli" "${COMMON_LDFLAGS[@]}" "${SECUREC_LIBRARY}"
 
 if [[ $? -ne 0 ]]; then
     echo "[ERROR] Failed to build enpu-cli"
