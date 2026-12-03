@@ -50,6 +50,22 @@ void CheckSnprintfResult(int ret, size_t size)
     ASSERT_LT(static_cast<size_t>(ret), size);
 }
 
+int CountOpenFileDescriptors()
+{
+    DIR *dir = opendir("/proc/self/fd");
+    if (dir == nullptr) {
+        return -1;
+    }
+    int count = 0;
+    while (dirent *entry = readdir(dir)) {
+        if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+            count++;
+        }
+    }
+    closedir(dir);
+    return count;
+}
+
 class LogTest : public testing::Test {
 protected:
     void SetUp() override
@@ -189,6 +205,22 @@ TEST_F(LogTest, UpdateLogFileCreatesRegularFile)
     struct stat st = {};
     EXPECT_EQ(stat(g_log_config.log_path, &st), 0);
     EXPECT_TRUE(S_ISREG(st.st_mode));
+}
+
+TEST_F(LogTest, UpdateLogFileDoesNotLeakFileDescriptors)
+{
+    ASSERT_EQ(update_log_file(), ENPU_SUCCESS);
+    int before = CountOpenFileDescriptors();
+    ASSERT_GE(before, 0);
+
+    constexpr int kUpdateCount = 32;
+    for (int i = 0; i < kUpdateCount; ++i) {
+        ASSERT_EQ(update_log_file(), ENPU_SUCCESS);
+    }
+
+    int after = CountOpenFileDescriptors();
+    ASSERT_GE(after, 0);
+    EXPECT_EQ(after, before);
 }
 
 TEST_F(LogTest, CompressesCurrentProcessLogs)

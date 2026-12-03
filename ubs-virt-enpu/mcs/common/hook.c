@@ -111,5 +111,5 @@ rt_entry_t rt_library_entry[] = {
 
 /* load_rt_libraries() is provided by each project:
  * - vcann-rt: in device.c (via pthread_once)
- * - MCS: in mcs_intercept.c / mcs_mem.c
+ * - MCS: in mcs_rtapi.c (via the shared runtime pthread_once)
  */
