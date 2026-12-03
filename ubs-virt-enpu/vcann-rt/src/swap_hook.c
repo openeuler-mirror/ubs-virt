@@ -519,8 +519,11 @@ void swap_hook_global_destroy(void)
 {
     swap_monitor_thread_t **monitor_thread = swap_monitor_get_thread();
     if (*monitor_thread != NULL) {
-        swap_monitor_thread_stop(*monitor_thread);
-        swap_monitor_thread_destroy(*monitor_thread);
+        if (swap_monitor_thread_stop(*monitor_thread) != ENPU_SUCCESS ||
+            swap_monitor_thread_destroy(*monitor_thread) != ENPU_SUCCESS) {
+            LOG_ERROR("swap_hook_global_destroy failed: keeping resources used by the swap monitor");
+            return;
+        }
         *monitor_thread = NULL;
     }
 
