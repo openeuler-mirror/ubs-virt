@@ -15,6 +15,23 @@ on:
         description: Pull request merge commit
         required: true
         type: string
+      build_virt_optimizer:
+        description: Whether virt-optimizer changed
+        required: true
+        type: string
+      build_virt_awaresched:
+        description: Whether virt-awaresched changed
+        required: true
+        type: string
+      build_ubs_virt_enpu:
+        description: Whether ubs-virt-enpu changed
+        required: true
+        type: string
+      run_ub_device_manager:
+        description: Whether ub-device-manager changed
+        required: true
+        type: string
+
 env:
   PR_ID: ${{ inputs.pr_id }}
   TARGET_BRANCH: ${{ inputs.target_branch }}
@@ -39,7 +56,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: ${{ inputs.merge_commit_sha }}
+              ref: refs/merge-requests/${{ inputs.pr_id }}/merge
               fetch-depth: 0
               allow-unsafe-pr-checkout: true
 
@@ -56,7 +73,8 @@ stages:
               if ! command -v python >/dev/null 2>&1; then
                 sudo ln -s "$(command -v python3)" /usr/bin/python
               fi
-              python --version              
+
+              python --version
               python3 --version
               clang-format --version
 
@@ -74,30 +92,9 @@ stages:
             with:
               extra_args: --all-files
 
-          - name: Save result
-            if: ${{ always() }}
-            env:
-              CURRENT_JOB_STATUS: ${{ job.status }}
-            run: |
-              mkdir -p .ci-results
-              if [[ "${CURRENT_JOB_STATUS}" == "success" ]]; then
-                echo "SUCCESS" > .ci-results/pre-commit
-              else
-                echo "FAILED" > .ci-results/pre-commit
-              fi
-
-              echo "pre-commit: ${CURRENT_JOB_STATUS}" >> "${ATOMGIT_STEP_SUMMARY}"
-
-          - name: Upload result
-            if: ${{ always() }}
-            uses: upload-artifact
-            with:
-              name: ci-result-pre-commit
-              path: .ci-results/pre-commit
-              overwrite: true
-
       build_x86_64:
         name: Build_x86-64
+        if: ${{ inputs.build_virt_optimizer == 'true' }}
         runs-on: [self-hosted, ubse, x86, cpu=8]
         timeout-minutes: 60
         container:
@@ -107,40 +104,13 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: ${{ inputs.merge_commit_sha }}
+              ref: refs/merge-requests/${{ inputs.pr_id }}/merge
               fetch-depth: 0
               allow-unsafe-pr-checkout: true
 
-          - name: Build changed virt-optimizer module
+          - name: Build virt-optimizer
             run: |
               set -euxo pipefail
-
-              git fetch --no-tags origin \
-                "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
-
-              git diff --name-only \
-                "origin/${TARGET_BRANCH}...HEAD" \
-                > prinfo.txt
-              cat prinfo.txt
-
-              if ! grep -vE '\.md$' prinfo.txt > /tmp/code_changes.txt; then
-                echo "no code modify"
-                echo "x86_64=SKIPPED_DOC_ONLY" >> "${ATOMGIT_STEP_SUMMARY}"
-                exit 0
-              fi
-
-              cat /tmp/code_changes.txt
-              modules="$(
-                awk -F '/' 'NF > 1 {print $1}' /tmp/code_changes.txt |
-                  sort -u
-              )"
-              echo "Changed modules: ${modules}"
-
-              if ! grep -qx 'virt-optimizer' <<<"${modules}"; then
-                echo "not module virt-optimizer"
-                echo "x86_64=SKIPPED_NO_VIRT_OPTIMIZER" >> "${ATOMGIT_STEP_SUMMARY}"
-                exit 0
-              fi
 
               cd virt-optimizer
 
@@ -154,32 +124,21 @@ stages:
 
               bash build.sh
 
-              test -n "$(find output/release -maxdepth 1 -name 'ubs-optimizer-*.rpm' -print -quit)"
+              test -n "$(
+                find output/release -maxdepth 1 \
+                  -name 'ubs-optimizer-*.rpm' -print -quit
+              )"
 
-          - name: Save result
-            if: ${{ always() }}
-            env:
-              CURRENT_JOB_STATUS: ${{ job.status }}
-            run: |
-              mkdir -p .ci-results
-              if [[ "${CURRENT_JOB_STATUS}" == "success" ]]; then
-                echo "SUCCESS" > .ci-results/x86_64
-              else
-                echo "FAILED" > .ci-results/x86_64
-              fi
-
-              echo "x86_64: ${CURRENT_JOB_STATUS}" >> "${ATOMGIT_STEP_SUMMARY}"
-
-          - name: Upload result
-            if: ${{ always() }}
+          - name: Upload x86_64 release package
             uses: upload-artifact
             with:
-              name: ci-result-x86-64
-              path: .ci-results/x86_64
+              name: ubs-virt-optimizer-release-x86_64
+              path: virt-optimizer/output/release/*.rpm
               overwrite: true
 
       build_aarch64:
         name: Build_aarch64
+        if: ${{ inputs.build_virt_awaresched == 'true' || inputs.build_ubs_virt_enpu == 'true' || inputs.build_virt_optimizer == 'true' }}
         runs-on: [self-hosted, ubse, arm, cpu=8]
         timeout-minutes: 120
         container:
@@ -189,7 +148,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: ${{ inputs.merge_commit_sha }}
+              ref: refs/merge-requests/${{ inputs.pr_id }}/merge
               fetch-depth: 0
               allow-unsafe-pr-checkout: true
 
@@ -197,21 +156,26 @@ stages:
             run: |
               set -eo pipefail
 
-              git fetch --no-tags origin "${TARGET_BRANCH}"
-              git diff --name-only "FETCH_HEAD...HEAD" > prinfo.txt
-              cat prinfo.txt
+              module_list=""
 
-              if ! grep -qvE '\.md$' prinfo.txt; then
-                echo "no code modify"
-                echo "aarch64=SKIPPED_DOC_ONLY" >> "${ATOMGIT_STEP_SUMMARY}"
-                exit 0
+              if [[ "${{ inputs.build_virt_awaresched }}" == "true" ]]; then
+                module_list+="virt-awaresched "
               fi
 
-              module_list="$(
-                awk -F '/' 'NF > 1 {print $1}' prinfo.txt |
-                  sort -u
-              )"
+              if [[ "${{ inputs.build_ubs_virt_enpu }}" == "true" ]]; then
+                module_list+="ubs-virt-enpu "
+              fi
+
+              if [[ "${{ inputs.build_virt_optimizer }}" == "true" ]]; then
+                module_list+="virt-optimizer "
+              fi
+
               echo "Changed modules: ${module_list}"
+
+              if [[ -z "${module_list}" ]]; then
+                echo "没有需要构建的模块，跳过。"
+                exit 0
+              fi
 
               sudo dnf install -y dnf-plugins-core curl tar
 
@@ -244,12 +208,16 @@ stages:
                         --retry 3 --retry-delay 2 --connect-timeout 30 \
                         --output /tmp/Ascend.tar.gz \
                         'https://ascend-triton-open.obs.cn-north-4.myhuaweicloud.com/ubscore/Ascend.tar.gz'
+
                       test -s /tmp/Ascend.tar.gz
                       sudo tar -zxf /tmp/Ascend.tar.gz -C /usr/local/
                       sudo chmod 755 -R /usr/local/Ascend
                       ls -al /usr/local/Ascend/cann-8.5.0/lib64
 
+                      set +u
                       source /usr/local/Ascend/cann-8.5.0/set_env.sh
+                      set -u
+
                       bash make_build.sh 8.5.0
                     )
                     ;;
@@ -261,39 +229,34 @@ stages:
                       sudo dnf builddep -y --skip-unavailable \
                         ubs_optimizer.spec
                       bash build.sh
+
+                      test -n "$(
+                        find output/release -maxdepth 1 \
+                          -name 'ubs-optimizer-*.rpm' -print -quit
+                      )"
                     )
                     ;;
 
                   *)
-                    echo "new module: ${module}"
+                    echo "unknown module: ${module}"
                     ;;
                 esac
               done
 
-          - name: Save result
-            if: ${{ always() }}
-            env:
-              CURRENT_JOB_STATUS: ${{ job.status }}
-            run: |
-              mkdir -p .ci-results
-              if [[ "${CURRENT_JOB_STATUS}" == "success" ]]; then
-                echo "SUCCESS" > .ci-results/aarch64
-              else
-                echo "FAILED" > .ci-results/aarch64
-              fi
-
-              echo "aarch64: ${CURRENT_JOB_STATUS}" >> "${ATOMGIT_STEP_SUMMARY}"
-
-          - name: Upload result
-            if: ${{ always() }}
+          - name: Upload aarch64 build artifacts
             uses: upload-artifact
             with:
-              name: ci-result-aarch64
-              path: .ci-results/aarch64
+              name: ubs-virt-release-aarch64
+              path: |
+                virt-awaresched/build/bin/*
+                virt-optimizer/output/release/*.rpm
+                ubs-virt-enpu/vcann-rt/build/libvruntime.so*
+                ubs-virt-enpu/vcann-rt/build/enpu-monitor
               overwrite: true
 
       ut:
         name: UT_ubs-virt
+        if: ${{ inputs.build_virt_awaresched == 'true' || inputs.build_ubs_virt_enpu == 'true' || inputs.build_virt_optimizer == 'true' || inputs.run_ub_device_manager == 'true' }}
         runs-on: [self-hosted, ubse, arm, cpu=8]
         timeout-minutes: 120
         container:
@@ -303,7 +266,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: ${{ inputs.merge_commit_sha }}
+              ref: refs/merge-requests/${{ inputs.pr_id }}/merge
               fetch-depth: 0
               allow-unsafe-pr-checkout: true
 
@@ -311,7 +274,6 @@ stages:
             run: |
               set -eo pipefail
 
-              CI_ROOT="${PWD}"
               mkdir -p ".ci-results/dt-reports"
               echo "DT started" > ".ci-results/dt-reports/run.txt"
 
@@ -327,6 +289,7 @@ stages:
                     head -n 1 |
                     sed -E 's/.*>([0-9.]+)[[:space:]]*%.*/\1/'
                 )"
+
                 branches_cov="$(
                   grep -A3 '>Branches:<' index.html |
                     grep '%' |
@@ -338,8 +301,10 @@ stages:
                   echo "lines coverage is null" >&2
                   return 1
                 fi
+
                 echo "lines coverage: ${lines_cov}%"
-                if ! awk -v actual="${lines_cov}" -v limit="${lines_limit}" \
+                if ! awk -v actual="${lines_cov}" \
+                  -v limit="${lines_limit}" \
                   'BEGIN { exit !(actual >= limit) }'; then
                   echo "lines coverage is below ${lines_limit}%" >&2
                   return 1
@@ -350,8 +315,10 @@ stages:
                     echo "branches coverage is null" >&2
                     return 1
                   fi
+
                   echo "branches coverage: ${branches_cov}%"
-                  if ! awk -v actual="${branches_cov}" -v limit="${branches_limit}" \
+                  if ! awk -v actual="${branches_cov}" \
+                    -v limit="${branches_limit}" \
                     'BEGIN { exit !(actual >= limit) }'; then
                     echo "branches coverage is below ${branches_limit}%" >&2
                     return 1
@@ -359,20 +326,24 @@ stages:
                 fi
               }
 
-              git fetch --no-tags origin "${TARGET_BRANCH}"
-              git diff --name-only "FETCH_HEAD...HEAD" > prinfo.txt
-              cat prinfo.txt
+              module_list=""
 
-              if ! grep -qvE '\.md$' prinfo.txt; then
-                echo "no code modify"
-                echo "DT=SKIPPED_DOC_ONLY" >> "${ATOMGIT_STEP_SUMMARY}"
-                exit 0
+              if [[ "${{ inputs.build_virt_awaresched }}" == "true" ]]; then
+                module_list+="virt-awaresched "
               fi
 
-              module_list="$(
-                awk -F '/' 'NF > 1 {print $1}' prinfo.txt |
-                  sort -u
-              )"
+              if [[ "${{ inputs.build_ubs_virt_enpu }}" == "true" ]]; then
+                module_list+="ubs-virt-enpu "
+              fi
+
+              if [[ "${{ inputs.build_virt_optimizer }}" == "true" ]]; then
+                module_list+="virt-optimizer "
+              fi
+
+              if [[ "${{ inputs.run_ub_device_manager }}" == "true" ]]; then
+                module_list+="ub-device-manager "
+              fi
+
               echo "Changed modules: ${module_list}"
 
               sudo dnf install -y \
@@ -397,6 +368,7 @@ stages:
                     mkdir -p ".ci-results/dt-reports/virt-awaresched"
                     cp -a virt-awaresched/build/coverage/. \
                       ".ci-results/dt-reports/virt-awaresched/"
+
                     (
                       cd virt-awaresched/build/coverage
                       check_coverage 50 0
@@ -420,11 +392,15 @@ stages:
                         --retry 3 --retry-delay 2 --connect-timeout 30 \
                         --output /tmp/Ascend.tar.gz \
                         'https://ascend-triton-open.obs.cn-north-4.myhuaweicloud.com/ubscore/Ascend.tar.gz'
+
                       test -s /tmp/Ascend.tar.gz
                       sudo tar -zxf /tmp/Ascend.tar.gz -C /usr/local/
                       sudo chmod 755 -R /usr/local/Ascend
 
+                      set +u
                       source /usr/local/Ascend/cann-8.5.0/set_env.sh
+                      set -u
+
                       bash build_ut.sh
                     ) 2>&1 | tee ".ci-results/dt-reports/ubs-virt-enpu-ut.log"
                     ;;
@@ -442,6 +418,7 @@ stages:
                     mkdir -p ".ci-results/dt-reports/virt-optimizer"
                     cp -a virt-optimizer/build/debug/tests/gcover_report/. \
                       ".ci-results/dt-reports/virt-optimizer/"
+
                     (
                       cd virt-optimizer/build/debug/tests/gcover_report
                       check_coverage 70 30
@@ -452,19 +429,22 @@ stages:
                     echo "test ub-device-manager"
                     (
                       cd ub-device-manager
+
                       sudo python3 -m pip install \
                         pytest pytest-cov pytest-asyncio \
                         -i https://repo.huaweicloud.com/repository/pypi/simple \
                         --trusted-host repo.huaweicloud.com
+
                       sudo python3 -m pip install -r requirements.txt \
                         -i https://repo.huaweicloud.com/repository/pypi/simple \
                         --trusted-host repo.huaweicloud.com
+
                       python3 -m pytest
                     ) 2>&1 | tee ".ci-results/dt-reports/ub-device-manager-pytest.log"
                     ;;
 
                   *)
-                    echo "new module: ${module}"
+                    echo "unknown module: ${module}"
                     ;;
                 esac
               done
@@ -475,26 +455,4 @@ stages:
             with:
               name: ubs-virt-dt
               path: .ci-results/dt-reports/
-              overwrite: true
-
-          - name: Save result
-            if: ${{ always() }}
-            env:
-              CURRENT_JOB_STATUS: ${{ job.status }}
-            run: |
-              mkdir -p .ci-results
-              if [[ "${CURRENT_JOB_STATUS}" == "success" ]]; then
-                echo "SUCCESS" > .ci-results/DT
-              else
-                echo "FAILED" > .ci-results/DT
-              fi
-
-              echo "DT: ${CURRENT_JOB_STATUS}" >> "${ATOMGIT_STEP_SUMMARY}"
-
-          - name: Upload result
-            if: ${{ always() }}
-            uses: upload-artifact
-            with:
-              name: ci-result-dt
-              path: .ci-results/DT
               overwrite: true
