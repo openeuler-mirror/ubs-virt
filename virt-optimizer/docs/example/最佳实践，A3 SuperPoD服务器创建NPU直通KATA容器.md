@@ -148,10 +148,10 @@ S=/var/run/containerd-kata/containerd.sock
 CONF=/etc/kata-containers/runtime-rs/configuration.toml
 IMG=192.168.123.1:5000/atlas_inference/vllm-ascend:...
 VM_IP=192.168.123.251
-RAW=/home/h30078886/kata-npu/rootfs-p2.raw
+RAW=/home/kata-npu/rootfs-ps.raw
 ```
 
-确认各变量均已正确设置。
+确认各变量均已正确设置。当前环境使用的 Guest RAW 磁盘为 `/home/kata-npu/rootfs-ps.raw`；`RAW` 仍从实际生效的 Kata 配置文件 `image` 项读取，如与当前磁盘路径不一致，应先核实并修正配置。
 
 后续重新登录物理宿主机时，公共变量将根据 Bash 登录配置自动加载。如果变量未自动加载，可手动执行：
 
@@ -269,6 +269,62 @@ npu-smi info
 
 根据实际回显记录目标 NPU ID、Chip ID 和 Bus-Id。
 
+PCI 地址用于标识 PCIe 总线上的设备功能，完整格式为 `domain:bus:device.function`（域:总线:设备.功能）。其中 BDF 是 Bus、Device、Function 的缩写，带上域号后可在当前宿主机内完整定位一个 PCI 功能。例如 `0000:9d:00.0` 中，`0000` 为域号、`9d` 为总线号、`00` 为设备号、`0` 为功能号，各字段按十六进制表示。
+
+`npu-smi info` 中的 Bus-Id 就是该 Chip 的完整 PCI 地址。下面以参考环境中的 NPU 0 为例，一步一步找到它在 Linux 中对应的设备目录。以下命令均在物理宿主机执行，只查询信息，不修改设备。
+
+**（1）查看目标 Chip 的 Bus-Id。**
+
+```bash
+npu-smi info
+```
+
+在回显中找到准备使用的 NPU 和 Chip，记录同一条 Chip 记录中的 Bus-Id。例如，前面的参考回显中：
+
+| 目标设备 | Bus-Id |
+| --- | --- |
+| NPU 0，Chip 0 | 0000:9D:00.0 |
+| NPU 0，Chip 1 | 0000:9F:00.0 |
+
+要查询 Chip 0，就使用 `0000:9D:00.0`；要查询 Chip 1，就使用 `0000:9F:00.0`。实际操作时，使用自己宿主机的回显，不直接照搬这里的地址。
+
+**（2）把地址中的大写字母改成小写，找到设备目录。**
+
+Linux 将 PCI 设备目录统一放在 `/sys/bus/pci/devices/` 下，目录名使用小写 PCI 地址。例如：
+
+| npu-smi 显示的 Bus-Id | 小写 PCI 地址 | 对应的设备目录 |
+| --- | --- | --- |
+| 0000:9D:00.0 | 0000:9d:00.0 | /sys/bus/pci/devices/0000:9d:00.0 |
+| 0000:9F:00.0 | 0000:9f:00.0 | /sys/bus/pci/devices/0000:9f:00.0 |
+| 0000:9B:00.0 | 0000:9b:00.0 | /sys/bus/pci/devices/0000:9b:00.0 |
+| 0000:99:00.0 | 0000:99:00.0 | /sys/bus/pci/devices/0000:99:00.0 |
+
+将 PCI 地址中所有大写十六进制字母 `A`～`F` 改成对应的小写字母 `a`～`f`，数字及冒号、点号保持不变。例如，`0000:9B:00.0` 应改为 `0000:9b:00.0`。如果地址中没有大写字母，就不需要转换，例如 `0000:99:00.0` 和 `0000:9b:00.0` 均保持原样。
+
+**（3）检查这个设备目录是否存在。**
+
+以 NPU 0、Chip 0 为例，执行：
+
+```bash
+ls -d /sys/bus/pci/devices/0000:9d:00.0
+```
+
+`ls` 用于查看文件或目录，`-d` 表示只显示目录本身，不展开其中的内容。若目录存在，回显如下：
+
+```text
+/sys/bus/pci/devices/0000:9d:00.0
+```
+
+这表示 Linux 中存在该 PCI 设备目录。结合第（1）步的 Bus-Id，就能确认该目录对应参考环境中的 NPU 0、Chip 0。
+
+如果要检查同一张 NPU 的 Chip 1，将命令末尾的地址换成它的小写 PCI 地址：
+
+```bash
+ls -d /sys/bus/pci/devices/0000:9f:00.0
+```
+
+若提示 `No such file or directory`（没有那个文件或目录），先检查地址是否抄写正确、字母是否已改成小写，再重新查看 `npu-smi info`，确认目标 Chip 仍能被识别。
+
 参考环境中的 PCI 地址对应关系如下：
 
 | NPU ID | Chip 0 PCI 地址 | Chip 1 PCI 地址 |
@@ -284,10 +340,8 @@ npu-smi info
 
 说明：
 
-- PCI 地址以当前宿主机的实际查询结果为准。
-- `npu-smi info` 回显的 Bus-Id 中可能使用大写字母，而 Linux sysfs 中的 PCI 设备路径通常使用小写字母。例如 `0000:9D:00.0` 与 `0000:9d:00.0` 表示同一个 PCI 地址。
-- 使用 PCI 地址访问 sysfs 路径时，应注意英文字母大小写。
-
+- PCI 地址以当前宿主机的实际查询结果为准，表格不能代替现场查询。
+- BDF 中十六进制字母的大小写不改变地址数值，例如 `0000:9D:00.0` 与 `0000:9d:00.0` 表示同一个 PCI 地址；但 Linux sysfs 路径区分大小写，PCI 设备目录使用小写地址，访问时必须匹配实际目录名。例如，Bus-Id 中的 `9D` 对应设备目录名中的 `9d`。
 ### 3.3 检查 Kata 配置
 
 在物理宿主机执行以下命令，查看 NPU 直通场景相关的 Kata 配置。
@@ -405,7 +459,7 @@ ls -lh "$RAW"
 回显示例：
 
 ```text
--rw-r--r--. 1 root root 40G Dec 1 01:06 /home/h30078886/kata-npu/rootfs-p2.raw
+-rw-r--r--. 1 root root 40G Dec 1 01:06 /home/kata-npu/rootfs-ps.raw
 ```
 
 其中，RAW 磁盘路径及文件大小以实际环境为准。
@@ -1358,21 +1412,19 @@ source /root/kata-env.sh
 N=kata-npu1-test
 ```
 
-查看本次需要清理的容器名称及 Guest 磁盘路径：
+查看本次需要清理的容器名称：
 
 ```bash
 echo "容器名称：$N"
-echo "Guest 磁盘：$RAW"
 ```
 
 回显示例：
 
 ```text
 容器名称：kata-npu1-test
-Guest 磁盘：/home/h30078886/kata-npu/rootfs-p2.raw
 ```
 
-确认容器名称及磁盘路径与本次关闭的 Kata VM 一致，再进行后续操作。
+确认容器名称与本次关闭的 Kata VM 一致，再进行后续操作。
 
 #### （2）查看 QEMU 进程
 
@@ -1404,29 +1456,7 @@ TASK    PID    STATUS
 
 如果仍存在本次容器对应的 Task，按照第 6.4 节进行处理。
 
-#### （4）检查 Guest RAW 磁盘占用情况
-
-查看 Guest 磁盘文件：
-
-```bash
-ls -lh "$RAW"
-```
-
-回显示例：
-
-```text
--rw-r--r--. 1 root root 40G Dec 1 01:06 /home/h30078886/kata-npu/rootfs-p2.raw
-```
-
-检查磁盘是否被进程占用：
-
-```bash
-fuser -v "$RAW"
-```
-
-如果磁盘文件正常显示，且 `fuser` 命令无回显、无文件或权限错误，表示未发现进程占用该磁盘。
-
-确认本次 QEMU 进程已退出且 Guest 磁盘无占用后，即可继续清理容器记录、Snapshot 及残留网络资源。
+确认本次 QEMU 进程已退出后，即可继续清理容器记录、Snapshot 及残留网络资源。Guest 磁盘检查统一在第 6.7 节执行。
 
 ### 6.4 清理 Task 及 Container
 
@@ -1694,19 +1724,35 @@ qdisc noqueue 0: root refcnt 2
 
 （1）检查 Guest RAW 磁盘文件系统。
 
-查看 Guest 磁盘路径：
+以下操作在物理宿主机执行。完成前述关机及资源清理后，先确认 Guest 磁盘路径和占用情况，再检查文件系统。
+
+查看 Guest 磁盘路径及文件：
 
 ```bash
 echo "$RAW"
+ls -lh "$RAW"
 ```
 
-检查 Guest 磁盘占用情况：
+回显示例：
+
+```text
+/home/kata-npu/rootfs-ps.raw
+-rw-r--r--. 1 root root 40G Dec 1 01:06 /home/kata-npu/rootfs-ps.raw
+```
+
+确认路径对应本次关闭的 Kata VM，文件存在；磁盘路径及文件大小以实际环境为准。如果路径不正确或文件不存在，应先核实配置，不要继续检查文件系统。
+
+检查磁盘是否被进程占用：
 
 ```bash
 fuser -v "$RAW"
 ```
 
-确认 Guest 磁盘未被进程占用、未被挂载，且该 RAW 文件为直接包含 ext4 文件系统的镜像后，执行：
+如果命令无回显，且未提示文件或权限错误，表示未发现进程直接占用该文件。如果显示进程信息，应先确认并释放相关占用。
+
+确认本次 QEMU 已退出，且未重新启动 Kata VM；同时确认该镜像未被挂载或通过 loop 设备使用，如有相关使用，应先解除挂载并释放 loop 设备。
+
+确认 Guest 磁盘已离线、无进程占用，且该 RAW 文件为直接包含 ext4 文件系统的镜像后，执行：
 
 ```bash
 e2fsck -fn "$RAW"
