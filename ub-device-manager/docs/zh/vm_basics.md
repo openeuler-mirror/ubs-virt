@@ -1,20 +1,20 @@
-# 使用 libvirt 创建普通虚拟机参考指导
+# 使用libvirt创建普通虚拟机参考指导
 
 > [!NOTE] 说明
 >
-> 该文档旨在帮助对虚拟化零基础的用户快速上手基础的虚拟化软件 libvirt，有经验的虚拟化开发者和运维可跳过本文档。
+> 该文档旨在帮助对虚拟化零基础的用户快速上手基础的虚拟化软件libvirt，有经验的虚拟化开发者和运维可跳过本文档。
 
-本文以 openEuler 24.03 LTS SP4 aarch64 为例，介绍如何使用 libvirt 创建普通虚拟机，以及如何配置大页内存和 NUMA。
+本文以openEuler 24.03 LTS SP4 aarch64为例，介绍如何使用libvirt创建普通虚拟机，以及如何配置大页内存和NUMA。
 
-先完成普通虚拟机创建、登录和网络验证，再参考 NPU 直通指南添加 UB 设备。
+先完成普通虚拟机创建、登录和网络验证，再参考NPU直通指南添加UB设备。
 
-本文命令默认使用 root 用户执行。
+本文命令默认使用root用户执行。
 
 ## 1. 准备环境
 
 ### 1.1 检查虚拟化环境
 
-宿主机需要安装配套的 QEMU、libvirt、virsh 和 aarch64 UEFI 固件。
+宿主机需要安装配套的QEMU、libvirt、virsh和aarch64 UEFI固件。
 
 1. 在宿主机执行：
 
@@ -26,24 +26,24 @@
     virsh -c qemu:///system list --all
     ```
 
-2. 后续 `virsh` 命令统一连接系统级 libvirt：
+2. 后续 `virsh` 命令统一连接系统级libvirt：
 
     ```bash
     export LIBVIRT_DEFAULT_URI=qemu:///system
     ```
 
-3. 检查示例使用的 QEMU 和固件路径：
+3. 检查示例使用的QEMU和固件路径：
 
     ```bash
     ls -l /usr/bin/qemu-system-aarch64
     ls -l /usr/share/edk2/aarch64/QEMU_EFI-pflash.raw
     ```
 
-4. 如果实际安装路径不同，应同步修改后文 XML。
+4. 如果实际安装路径不同，应同步修改后文XML。
 
 ### 1.2 准备系统镜像
 
-自行下载 openEuler 24.03 LTS SP4 aarch64 的 qcow2 系统镜像，上传到宿主机 `/home/images/`。
+自行下载openEuler 24.03 LTS SP4 aarch64的 qcow2系统镜像，上传到宿主机 `/home/images/`。
 
 以下示例假设镜像文件为：
 
@@ -72,7 +72,7 @@
     qemu-img info /var/lib/libvirt/images/vm-base.qcow2
     ```
 
-4. 如需将虚拟磁盘容量扩大到 100 GiB，在虚拟机启动前执行：
+4. 如需将虚拟磁盘容量扩大到100 GiB，在虚拟机启动前执行：
 
     ```bash
     qemu-img resize /var/lib/libvirt/images/vm-base.qcow2 100G
@@ -83,7 +83,7 @@
 
 ### 1.3 准备虚拟网络
 
-本文使用 libvirt 的 `default` NAT 网络：虚拟机通过虚拟网桥与宿主机通信，并通过宿主机转发访问外部网络。
+本文使用libvirt的 `default` NAT网络：虚拟机通过虚拟网桥与宿主机通信，并通过宿主机转发访问外部网络。
 
 1. 检查网络：
 
@@ -123,22 +123,22 @@
 
 3. 若网络已存在且正常运行时，无需重复创建，也不要直接修改正在使用的网桥。
 
-## 2. 准备基础 XML
+## 2. 准备基础XML
 
-先创建一台 16 vCPU、16 GiB 普通内存的虚拟机。确认能够启动并登录后，再配置大页和 NUMA。
+先创建一台16 vCPU、16 GiB普通内存的虚拟机。确认能够启动并登录后，再配置大页和NUMA。
 
 ### 2.1 基本概念
 
 | 概念 | 简要说明 |
 | --- | --- |
-| QEMU/KVM | QEMU 提供虚拟硬件，KVM 提供内核中的硬件虚拟化能力。 |
-| libvirt / virsh | libvirt 管理虚拟机，`virsh` 是调用 libvirt 的命令行工具。 |
-| XML | 描述虚拟机 CPU、内存、磁盘、网络等配置的文件。 |
-| vCPU | 虚拟机可见的逻辑 CPU；配置数量不等于自动独占同等数量的宿主机物理核心。 |
+| QEMU/KVM | QEMU提供虚拟硬件，KVM提供内核中的硬件虚拟化能力。 |
+| libvirt / virsh | libvirt管理虚拟机，`virsh` 是调用libvirt的命令行工具。 |
+| XML | 描述虚拟机CPU、内存、磁盘、网络等配置的文件。 |
+| vCPU | 虚拟机可见的逻辑CPU；配置数量不等于自动独占同等数量的宿主机物理核心。 |
 | Socket / Core / Thread | 分别表示处理器插槽、核心和硬件线程；虚拟机中显示的拓扑可以与宿主机不同。 |
-| NUMA | 将 CPU 和内存划分为多个节点；CPU 访问本节点内存通常更有利于性能。 |
+| NUMA | 将CPU和内存划分为多个节点；CPU访问本节点内存通常更有利于性能。 |
 
-### 2.2 XML 示例
+### 2.2 XML示例
 
 在宿主机创建 `/home/vm-base.xml`：
 
@@ -204,12 +204,12 @@
 | 配置 | 说明 |
 | --- | --- |
 | `<name>` | 虚拟机名称，同一宿主机上不能重复。 |
-| `<memory>`、`<currentMemory>` | 本例均设置为 16 GiB。 |
-| `<vcpu>` | 虚拟机的 vCPU 数量。 |
-| `host-passthrough` | 向虚拟机暴露宿主机 CPU 特性。 |
-| `<loader>` | 宿主机上的 UEFI 固件路径。 |
-| `<disk>` | 虚拟机磁盘，本例使用独立的 qcow2 文件。 |
-| `<interface>` | 普通 virtio 虚拟网卡，接入 `default` 网络，不涉及智能网卡直通。 |
+| `<memory>`、`<currentMemory>` | 本例均设置为16 GiB。 |
+| `<vcpu>` | 虚拟机的vCPU数量。 |
+| `host-passthrough` | 向虚拟机暴露宿主机CPU特性。 |
+| `<loader>` | 宿主机上的UEFI固件路径。 |
+| `<disk>` | 虚拟机磁盘，本例使用独立的qcow2文件。 |
+| `<interface>` | 普通virtio虚拟网卡，接入 `default` 网络，不涉及智能网卡直通。 |
 | `<console>` | 用于通过 `virsh console` 连接串口控制台。 |
 
 > [!NOTE] 说明
@@ -241,13 +241,13 @@ virsh console vm-base
 
 如需退出控制台使用 `Ctrl+]`，该操作不会关闭虚拟机。
 
-控制台显示依赖虚拟机系统已启用相应串口输出和登录服务；仅添加 XML 控制台节点并不能保证出现登录提示。
+控制台显示依赖虚拟机系统已启用相应串口输出和登录服务；仅添加XML控制台节点并不能保证出现登录提示。
 
-### 3.3 查看 IP 并使用 SSH
+### 3.3 查看IP并使用SSH
 
-镜像内启用了 DHCP 客户端后，通常可以从 `default` 网络获取地址。
+镜像内启用了DHCP客户端后，通常可以从 `default` 网络获取地址。
 
-在宿主机查看 DHCP 租约：
+在宿主机查看DHCP租约：
 
     ```bash
     virsh net-dhcp-leases default
@@ -266,9 +266,9 @@ ip route
 ssh root@192.168.44.100
 ```
 
-实际用户名以镜像配置为准。使用 SSH 还需要虚拟机内的 SSH 服务已启动、认证方式有效，并允许相应网络流量。
+实际用户名以镜像配置为准。使用SSH还需要虚拟机内的SSH服务已启动、认证方式有效，并允许相应网络流量。
 
-此类 NAT 网络地址通常用于宿主机连接虚拟机。PC 直接连接该地址需要额外的路由、跳板或端口转发配置。
+此类NAT网络地址通常用于宿主机连接虚拟机。PC直接连接该地址需要额外的路由、跳板或端口转发配置。
 
 ### 3.4 验证网络
 
@@ -289,7 +289,7 @@ export https_proxy=http://代理地址:端口
 
 代理地址必须能够从虚拟机访问，不能直接照搬宿主机上的 `127.0.0.1`。宿主机设置的代理环境变量不会自动传入虚拟机。
 
-## 4. 配置大页内存和 NUMA
+## 4. 配置大页内存和NUMA
 
 以下操作在普通虚拟机验证成功后进行。
 
@@ -304,9 +304,9 @@ export https_proxy=http://代理地址:端口
 
 ### 4.1 配置大页内存
 
-大页需要在宿主机提前预留。建议优先使用 1 GiB 大页，环境不支持或无法满足分配要求时使用 2 MiB 大页。
+大页需要在宿主机提前预留。建议优先使用1 GiB大页，环境不支持或无法满足分配要求时使用2 MiB大页。
 
-下面两种规格二选一，以 16 GiB 内存为例：
+下面两种规格二选一，以16 GiB内存为例：
 
 | 大页规格 | 所需页数 |
 | --- | --- |
@@ -315,7 +315,7 @@ export https_proxy=http://代理地址:端口
 
 以下设置为指定页池的目标总页数，不是追加数量。宿主机已有其他大页虚拟机时，需要合并计算资源需求。
 
-#### 方案一：1 GiB 大页
+#### 方案一：1 GiB大页
 
 在宿主机执行：
 
@@ -326,7 +326,7 @@ cat /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages
 cat /sys/kernel/mm/hugepages/hugepages-1048576kB/free_hugepages
 ```
 
-在 XML 中，与 `<memory>` 同级添加：
+在XML中，与 `<memory>` 同级添加：
 
 ```xml
 <memoryBacking>
@@ -336,7 +336,7 @@ cat /sys/kernel/mm/hugepages/hugepages-1048576kB/free_hugepages
 </memoryBacking>
 ```
 
-#### 方案二：2 MiB 大页
+#### 方案二：2 MiB大页
 
 在宿主机执行：
 
@@ -347,7 +347,7 @@ cat /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages
 cat /sys/kernel/mm/hugepages/hugepages-2048kB/free_hugepages
 ```
 
-在 XML 中添加：
+在XML中添加：
 
 ```xml
 <memoryBacking>
@@ -357,13 +357,13 @@ cat /sys/kernel/mm/hugepages/hugepages-2048kB/free_hugepages
 </memoryBacking>
 ```
 
-如果实际预留数量不足，不能直接启动。尤其是 1 GiB 大页，运行时可能因连续内存不足而分配失败，需要调整资源或在开机阶段预留。
+如果实际预留数量不足，不能直接启动。尤其是1 GiB大页，运行时可能因连续内存不足而分配失败，需要调整资源或在开机阶段预留。
 
 上述命令为运行时配置，重启宿主机后需要重新配置或设置持久化预留。
 
 #### 检查大页挂载
 
-1. 宿主机需要提供对应规格的 hugetlbfs 挂载：
+1. 宿主机需要提供对应规格的hugetlbfs挂载：
 
     ```bash
     findmnt -t hugetlbfs
@@ -371,25 +371,25 @@ cat /sys/kernel/mm/hugepages/hugepages-2048kB/free_hugepages
 
 2. 如果尚未挂载所选规格，可按需执行其中一组：
 
-   - 1 GiB 大页
+   - 1 GiB大页
 
       ```bash
       mkdir -p /dev/hugepages-1G
       mount -t hugetlbfs -o pagesize=1G none /dev/hugepages-1G
       ```
 
-   - 2 MiB 大页
+   - 2 MiB大页
 
       ```bash
       mkdir -p /dev/hugepages-2M
       mount -t hugetlbfs -o pagesize=2M none /dev/hugepages-2M
       ```
 
-3. 确保 libvirt/QEMU 能发现并访问对应挂载点。挂载完成后仍提示找不到大页挂载时，应检查配套 libvirt 的大页目录配置。
+3. 确保libvirt/QEMU能发现并访问对应挂载点。挂载完成后仍提示找不到大页挂载时，应检查配套libvirt的大页目录配置。
 
-### 4.2 配置双 NUMA
+### 4.2 配置双NUMA
 
-NUMA 配置需要结合宿主机实际拓扑，不能直接照搬 CPU 编号。
+NUMA配置需要结合宿主机实际拓扑，不能直接照搬CPU编号。
 
 在宿主机查看拓扑：
 
@@ -401,14 +401,14 @@ numactl --hardware
 
 下面仅演示配置方法，假设：
 
-- 宿主机 NUMA 0 包含 CPU 0～7。
-- 宿主机 NUMA 1 包含 CPU 8～15。
+- 宿主机NUMA 0包含CPU 0 ～ 7。
+- 宿主机NUMA 1包含CPU 8 ～ 15。
 - 两个节点均有足够的可用内存。
-- 虚拟机使用 16 vCPU、16 GiB 内存，每个虚拟机 NUMA 分配 8 vCPU 和 8 GiB 内存。
+- 虚拟机使用16 vCPU、16 GiB内存，每个虚拟机NUMA分配8 vCPU和8 GiB内存。
 
 **修改CPU配置**
 
-将原 XML 中的 `<cpu .../>` 替换为以下内容，这里的 `cpus` 是虚拟机 vCPU 编号。
+将原XML中的 `<cpu .../>` 替换为以下内容，这里的 `cpus` 是虚拟机vCPU编号。
 
 ```xml
 <cpu mode='host-passthrough' check='none'>
@@ -421,7 +421,7 @@ numactl --hardware
 
 **添加内存绑定**
 
-在与 `<cpu>` 同级添加宿主机内存绑定。其中，`cellid` 是虚拟机 NUMA 编号，`nodeset` 是宿主机 NUMA 编号。
+在与 `<cpu>` 同级添加宿主机内存绑定。其中，`cellid` 是虚拟机NUMA编号，`nodeset` 是宿主机NUMA编号。
 
 ```xml
 <numatune>
@@ -431,9 +431,9 @@ numactl --hardware
 </numatune>
 ```
 
-**添加 CPU 绑定**
+**添加CPU绑定**
 
-再添加 CPU 绑定：
+再添加CPU绑定：
 
 ```xml
 <cputune>
@@ -457,20 +457,20 @@ numactl --hardware
 ```
 
 > [!NOTE] 说明
-> `vcpu` 为虚拟机 CPU 编号，`cpuset` 为宿主机逻辑 CPU 编号。绑核本身不会阻止其他宿主机进程使用这些 CPU。
+> `vcpu` 为虚拟机CPU编号，`cpuset` 为宿主机逻辑CPU编号。绑核本身不会阻止其他宿主机进程使用这些CPU。
 
 **大页内存配置**
 
-双 NUMA 同时使用大页时，需要在对应宿主机节点分别预留足够的大页。例如，每个节点提供 8 GiB：
+双NUMA同时使用大页时，需要在对应宿主机节点分别预留足够的大页。例如，每个节点提供8 GiB：
 
-- 使用 1 GiB 大页：每个节点 8 页
+- 使用1 GiB大页：每个节点8页
 
     ```bash
     echo 8 > /sys/devices/system/node/node0/hugepages/hugepages-1048576kB/nr_hugepages
     echo 8 > /sys/devices/system/node/node1/hugepages/hugepages-1048576kB/nr_hugepages
     ```
 
-- 使用 2 MiB 大页：每个节点 4096 页
+- 使用2 MiB大页：每个节点4096页
 
     ```bash 
     echo 4096 > /sys/devices/system/node/node0/hugepages/hugepages-2048kB/nr_hugepages
@@ -508,7 +508,7 @@ free -h
 | --- | --- |
 | 查看全部虚拟机 | `virsh list --all` |
 | 查看状态 | `virsh domstate vm-base` |
-| 查看当前 XML | `virsh dumpxml vm-base` |
+| 查看当前XML | `virsh dumpxml vm-base` |
 | 启动 | `virsh start vm-base` |
 | 正常关机 | `virsh shutdown vm-base` |
 | 强制停止 | `virsh destroy vm-base` |
@@ -518,10 +518,10 @@ free -h
 
 1. `shutdown` 需要等待虚拟机完成关机。`destroy` 相当于强制断电，可能造成未保存数据丢失。
 
-2. 取消定义前应先关闭虚拟机。对于带有独立 NVRAM 的虚拟机，删除时可能还需要按提示处理 NVRAM。
+2. 取消定义前应先关闭虚拟机。对于带有独立NVRAM的虚拟机，删除时可能还需要按提示处理NVRAM。
 
-3. 上述取消定义命令不会删除 qcow2 磁盘文件。
+3. 上述取消定义命令不会删除qcow2磁盘文件。
 
-4. 普通虚拟机能够正常启动、登录和联网后，即可将相应 XML 作为 NPU 直通的基础配置。
+4. 普通虚拟机能够正常启动、登录和联网后，即可将相应XML作为NPU直通的基础配置。
 
-5. NPU 直通由 ub-device-manager 补充 bus instance 和相关 UB VFE 的直通配置，具体操作见 NPU 直通指南。删除由 ub-device-manager 创建的 NPU 直通虚拟机时，应使用其删除命令，完成虚拟机和 UB 设备绑定资源的清理。
+5. NPU直通由ub-device-manager补充bus instance和相关UB VFE（Virt Function Entity，虚拟功能实体）的直通配置，具体操作见NPU直通指南。删除由ub-device-manager创建的NPU直通虚拟机时，应使用其删除命令，完成虚拟机和UB设备绑定资源的清理。

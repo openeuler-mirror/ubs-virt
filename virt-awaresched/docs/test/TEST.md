@@ -1,6 +1,6 @@
 # 单元测试开发指南
 
-> 本指南旨在帮助开发者为 `virt-awaresched` 项目编写高质量的 C++ 单元测试（Unit Test, UT）。我们将介绍整体测试框架、环境搭建、用例编写规范以及运行与覆盖率分析方法，确保代码质量可控、可维护。
+> 本指南旨在帮助开发者为 `virt-awaresched` 项目编写高质量的 C++ 单元测试（Unit Test、UT）。我们将介绍整体测试框架、环境搭建、用例编写规范以及运行与覆盖率分析方法，确保代码质量可控、可维护。
 
 ---
 
@@ -167,8 +167,8 @@ add_ut(ubse_log)
 
 #### 开发UT代码
 
-在`test/api`目录下新建测试文件`test_api.h`和`test_api.cpp`，完成对具体的业务代码的测试，在`TestApi`测试套中写了一个测试用例. 详细测试代码, 请参考[test/vasd/api/](../../test/vasd/api)。
+在`test/api`目录下新建测试文件`test_api.h`和`test_api.cpp`，完成对具体的业务代码的测试，在`TestApi`测试套中写了一个测试用例. 详细测试代码，请参考[test/vasd/api/](../../test/vasd/api)。
 
 #### 运行模块的UT代码
 
-在virt-awaresched目录下, 运行`bash build.sh test -- --gtest_filter="TestApi.*"`查看用例运行情况。
+在virt-awaresched目录下，运行`bash build.sh test -- --gtest_filter="TestApi.*"`查看用例运行情况。

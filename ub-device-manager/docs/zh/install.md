@@ -1,21 +1,21 @@
-# ub-device-manager 安装部署指导
+# ub-device-manager安装部署指导
 
 ## 1. 环境要求
 
-本文命令默认使用 root 用户执行，适用于使用 Python 3.11 构建的 RPM。
+本文命令默认使用root用户执行，适用于使用Python 3.11构建的RPM。
 
 | 项目                | 要求                                                                           |
 |-------------------|------------------------------------------------------------------------------|
-| 产品                | Atlas 850E 服务器 / Atlas 950 SuperPoD 服务器                                      |
+| 产品                | Atlas 850E服务器 / Atlas 950 SuperPoD服务器                                      |
 | 操作系统              | openEuler 24.03 LTS SP4                                                      |
 | 架构                | aarch64                                                                      |
 | Python            | Python 3.11                                                                  |
 | 软件包               | `ub-device-manager-*.aarch64.rpm`                                            |
 | 依赖软件              | `libvirt虚拟化组件`, `QEMU虚拟化组件`, `python3-libvirt`, `edk2-aarch64`, `ubs-engine` |
 
-使用前，需安装可用的 UBS Engine、支持 UB 直通的配套虚拟化组件 QEMU、libvirt等。
+使用前，需安装可用的UBS Engine（UB Service Core Engine）、支持UB直通的配套虚拟化组件QEMU、libvirt等。
 
-请确保上述环境满足要求。本文主要介绍 ub-device-manager 及其依赖的安装，关于产品配套驱动和操作系统的具体安装步骤，请参阅相关文档。
+请确保上述环境满足要求。本文主要介绍ub-device-manager及其依赖的安装，关于产品配套驱动和操作系统的具体安装步骤，请参阅相关文档。
 
 ## 2. 检查并安装依赖
 
@@ -23,7 +23,7 @@
 
 #### 2.1.1 检查虚拟化组件
 
-检查 QEMU、libvirt 虚拟化组件是否已安装，执行以下命令：
+检查QEMU、libvirt虚拟化组件是否已安装，执行以下命令：
 
 ```bash
 rpm -q qemu libvirt python3-libvirt libvirt-client libvirt-devel
@@ -39,9 +39,9 @@ libvirt-client-9.10.0-45.oe2403sp4.aarch64
 libvirt-devel-9.10.0-45.oe2403sp4.aarch64
 ```
 
-#### 2.1.2 检查 UBS Engine
+#### 2.1.2 检查UBS Engine
 
-检查 UBS Engine 及相关软件包是否已安装，执行以下命令：
+检查UBS Engine及相关软件包是否已安装，执行以下命令：
 
 ```bash
 rpm -q ubs-engine ubs-engine-client-libs python3-ubs-engine ipmitool
@@ -71,7 +71,7 @@ sudo-1.9.15p5-8.oe2403sp4.aarch64
 dmidecode-3.5-4.oe2403sp4.aarch64
 ```
 
-#### 2.1.4 检查 Python 依赖
+#### 2.1.4 检查Python依赖
 
 1. 执行以下命令，检查ub-device-manager的Python依赖是否安装：
 
@@ -87,7 +87,7 @@ dmidecode-3.5-4.oe2403sp4.aarch64
 
 ### 2.2 安装依赖
 
-#### 2.2.1 配置 openEuler 软件源
+#### 2.2.1 配置openEuler软件源
 
 1. 编辑软件源配置文件：
 
@@ -132,19 +132,19 @@ dmidecode-3.5-4.oe2403sp4.aarch64
     dnf install -y  qemu* libvirt* python3-libvirt edk2-aarch64
     ```
 
-2. 编辑 libvirt 配置文件：
+2. 编辑libvirt配置文件：
 
     ```bash
     vi /etc/libvirt/libvirtd.conf
     ```
 
-3. 将 `auth_unix_rw` 设置为 `"none"`。若已有该配置项，修改原配置并取消注释，避免重复添加。该配置用于关闭本地 Unix 读写 Socket 的连接认证。
+3. 将 `auth_unix_rw` 设置为 `"none"`。若已有该配置项，修改原配置并取消注释，避免重复添加。该配置用于关闭本地Unix读写Socket的连接认证。
 
     ```ini
     auth_unix_rw = "none"
     ```
 
-4. 保存后重启 libvirtd 使配置生效；
+4. 保存后重启libvirtd使配置生效；
 
     ```bash
     systemctl restart libvirtd
@@ -162,9 +162,9 @@ dmidecode-3.5-4.oe2403sp4.aarch64
     systemctl status libvirtd
     ```
 
-#### 2.2.3 安装 UBS Engine
+#### 2.2.3 安装UBS Engine
 
-安装 UBS Engine 及相关依赖，执行以下命令：
+安装UBS Engine及相关依赖，执行以下命令：
 
 ```bash
 export ENABLE_AI=true
@@ -172,7 +172,7 @@ env ENABLE_AI=true dnf install -y ubs-engine
 dnf install -y ubs-engine-client-libs python3-ubs-engine ipmitool
 ```
 
-UBS Engine 的访问授权在安装 ub-device-manager RPM、创建服务账户后配置，参见[配置 UBS Engine 访问权限](#33-配置-ubs-engine-访问权限)。
+UBS Engine的访问授权在安装ub-device-manager RPM、创建服务账户后配置，参见[配置UBS Engine访问权限](#33-配置ubs-engine访问权限)。
 
 #### 2.2.4 安装基础工具
 
@@ -217,7 +217,7 @@ UBS Engine 的访问授权在安装 ub-device-manager RPM、创建服务账户�
     > - 回显示例中，Header and Data内容中，第5个字节为00。
     > - smbios中的Header and Data，第5个字节为Flag字段，表示BMC获取情况，00表示获取成功，FF表示获取失败，需保证BMC获取成功，否则会影响后续NPU直通虚拟机流程。
 
-#### 2.2.5 安装 Python 依赖
+#### 2.2.5 安装Python依赖
 
 1. 执行以下命令，下载ub-device-manager运行所需要的Python依赖：
 
@@ -245,9 +245,9 @@ UBS Engine 的访问授权在安装 ub-device-manager RPM、创建服务账户�
 
 ## 3. 安装软件包
 
-### 3.1 安装 RPM
+### 3.1 安装RPM
 
-1. 进入 ub-device-manager RPM 软件包所在目录，查看待安装的软件包：
+1. 进入ub-device-manager RPM软件包所在目录，查看待安装的软件包：
 
     ```bash
     ls -lh ub-device-manager-*.aarch64.rpm
@@ -268,26 +268,26 @@ UBS Engine 的访问授权在安装 ub-device-manager RPM、创建服务账户�
 4. 安装过程会完成以下操作：
 
    - 创建服务账户和用户组 `ub-device-manager`。
-   - 安装服务端、CLI 和 Python SDK。
-   - 安装配置文件、systemd 服务文件和 SMBIOS 读取授权文件。
+   - 安装服务端、CLI和Python SDK。
+   - 安装配置文件、systemd服务文件和SMBIOS读取授权文件。
    - 设置服务开机自启动，但不立即启动服务。
 
 ### 3.2 安装路径
 
 | 内容 | 路径 |
 | --- | --- |
-| 服务端、CLI 和 SDK 代码 | `/usr/lib/python3.11/site-packages/ub_device_manager/` |
-| CLI 入口 | `/usr/bin/ubdmctl` |
+| 服务端、CLI和SDK代码 | `/usr/lib/python3.11/site-packages/ub_device_manager/` |
+| CLI入口 | `/usr/bin/ubdmctl` |
 | 配置文件 | `/etc/ub_device_manager/ub_device_manager.toml` |
-| systemd 服务文件 | `/etc/systemd/system/ub-device-manager.service` |
-| SMBIOS 读取授权 | `/etc/sudoers.d/ub-device-manager-smbios` |
+| systemd服务文件 | `/etc/systemd/system/ub-device-manager.service` |
+| SMBIOS读取授权 | `/etc/sudoers.d/ub-device-manager-smbios` |
 | 日志目录 | `/var/log/ub_device_manager/` |
 
 安装完成后，按需参阅[配置文件说明](./configuration.md)调整配置，并完成以下访问授权后再启动服务。
 
-### 3.3 配置 UBS Engine 访问权限
+### 3.3 配置UBS Engine访问权限
 
-以下步骤在安装 ub-device-manager RPM 后执行。即使依赖已经安装、跳过了[安装依赖](#22-安装依赖)，也需要检查本节授权配置。
+以下步骤在安装ub-device-manager RPM后执行。即使依赖已经安装、跳过了[安装依赖](#22-安装依赖)，也需要检查本节授权配置。
 
 1. 将 `ub-device-manager` 服务账户加入 `ubse` 组：
 
@@ -296,7 +296,7 @@ UBS Engine 的访问授权在安装 ub-device-manager RPM、创建服务账户�
     id ub-device-manager
     ```
 
-2. 编辑 UBS Engine 权限配置文件：
+2. 编辑UBS Engine权限配置文件：
 
     ```bash
     vi /etc/ubse/ubse_auth_default.conf
@@ -308,20 +308,20 @@ UBS Engine 的访问授权在安装 ub-device-manager RPM、创建服务账户�
     ub-device-manager = default_op
     ```
 
-4. 保留其他用户的原有配置。等待正在执行的 UBS Engine 业务操作结束后，重启服务使授权生效：
+4. 保留其他用户的原有配置。等待正在执行的UBS Engine业务操作结束后，重启服务使授权生效：
 
     ```bash
     systemctl restart ubse
     systemctl status ubse --no-pager
     ```
 
-5. 确认状态为 `active (running)`，再启动或重启 ub-device-manager，使服务进程使用更新后的用户组权限。
+5. 确认状态为 `active (running)`，再启动或重启ub-device-manager，使服务进程使用更新后的用户组权限。
 
 ## 4. 启动并验证
 
 ### 4.1 启动服务
 
-确认依赖服务和访问权限已配置完成后，启动 ub-device-manager：
+确认依赖服务和访问权限已配置完成后，启动ub-device-manager：
 
 ```bash
 systemctl daemon-reload
@@ -337,7 +337,7 @@ systemctl status ub-device-manager --no-pager
 > [!NOTE] 说明
 > 若状态为 `active (running)`，说明服务进程正在运行。
 
-### 4.3 验证 NPU 查询功能
+### 4.3 验证NPU查询功能
 
 ```bash
 ubdmctl npu list
@@ -361,7 +361,7 @@ ubdmctl npu list
 └─────┴───────────────────────────────────────┴──────────┘
 ```
 
-实际设备 ID、GUID 和绑定状态以当前环境的查询结果为准。
+实际设备ID、GUID和绑定状态以当前环境的查询结果为准。
 
 ## 5. 升级
 
@@ -377,7 +377,7 @@ rpm -e ub-device-manager
 
 ### 5.2 安装新版本
 
-进入新版本 RPM 软件包所在目录，确认目录下匹配到的文件为目标版本，然后执行：
+进入新版本RPM软件包所在目录，确认目录下匹配到的文件为目标版本，然后执行：
 
 ```bash
 rpm -ivh ub-device-manager-*.aarch64.rpm
@@ -399,7 +399,7 @@ systemctl start ub-device-manager
 systemctl status ub-device-manager --no-pager
 ```
 
-验证 NPU 查询功能：
+验证NPU查询功能：
 
 ```bash
 ubdmctl npu list
@@ -411,9 +411,9 @@ ubdmctl npu list
 
 卸载前，等待正在执行的操作结束，并按需备份配置和日志。
 
-软件包卸载不会自动删除虚拟机、虚拟机磁盘或释放已绑定的 UB 设备。如果不再使用这些业务资源，应在卸载前通过 ub-device-manager 完成删除和解绑，避免资源长期占用。
+软件包卸载不会自动删除虚拟机、虚拟机磁盘或释放已绑定的UB设备。如果不再使用这些业务资源，应在卸载前通过ub-device-manager完成删除和解绑，避免资源长期占用。
 
-仅通过 `virsh` 取消 NPU 直通虚拟机的定义，不会调用 UBSE 释放其设备绑定。需要通过 ub-device-manager 的虚拟机删除流程完成虚拟机删除和相关设备解绑；如果已通过其他方式取消定义，则需要另行执行设备解绑。
+仅通过 `virsh` 取消NPU直通虚拟机的定义，不会调用UBS Engine释放其设备绑定。需要通过ub-device-manager的虚拟机删除流程完成虚拟机删除和相关设备解绑；如果已通过其他方式取消定义，则需要另行执行设备解绑。
 
 ### 6.2 卸载软件包
 

@@ -63,7 +63,7 @@ The RPM layout of virt-awaresched complies with the openEuler packaging policy: 
 
 ## Directory Layout
 
-```
+```text
 ubs-virt
 ├── docs               # Component overview and per-component user documents
 ├── virt-awaresched    # VM aware scheduling service (src sources and test cases)
