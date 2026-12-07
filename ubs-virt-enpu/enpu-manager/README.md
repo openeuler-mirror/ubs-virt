@@ -53,8 +53,8 @@ enpu-manager 通过 HTTP over UDS 的 REST API 接收 vNPU 分配/释放/查询�
 ## 源码获取
 
 ```shell
-git clone <ubs-virt-enpu-url>
-cd ubs-virt-enpu/enpu-manager
+git clone https://gitcode.com/openeuler/ubs-virt.git
+cd ubs-virt/ubs-virt-enpu/enpu-manager
 ```
 
 ## 编译
