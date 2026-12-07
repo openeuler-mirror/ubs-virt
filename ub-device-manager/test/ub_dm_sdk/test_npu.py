@@ -60,6 +60,24 @@ class TestBindNpuDevice:
             json={"upi": "0x1", "ids": ["1-1"], "need_nic": True},
         )
 
+    @patch.object(UbDeviceManagerClient, "post", return_value={})
+    async def test_posts_mac_list_for_need_nic(self, mock_post):
+        bind_npu_device("0x1", count=1, need_nic=True, mac_list=["02:00:00:00:00:01"])
+
+        mock_post.assert_called_once_with(
+            "/npu/bind",
+            json={"upi": "0x1", "count": 1, "need_nic": True, "mac_list": ["02:00:00:00:00:01"]},
+        )
+
+    @patch.object(UbDeviceManagerClient, "post", return_value={})
+    async def test_posts_svlan_for_need_nic(self, mock_post):
+        bind_npu_device("0x1", count=1, need_nic=True, svlan=300)
+
+        mock_post.assert_called_once_with(
+            "/npu/bind",
+            json={"upi": "0x1", "count": 1, "need_nic": True, "svlan": 300},
+        )
+
     @patch.object(UbDeviceManagerClient, "post", return_value=None)
     async def test_missing_response_defaults_to_empty_devices(self, mock_post):
         tid, uba, size, bus_guid, devices = bind_npu_device("0x1", count=1)

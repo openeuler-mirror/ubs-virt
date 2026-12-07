@@ -1,4 +1,4 @@
-﻿#-- coding: utf-8 -- #Copyright (c) Huawei Technologies Co., Ltd. 2026-2026. All rights reserved.
+#-- coding: utf-8 -- #Copyright (c) Huawei Technologies Co., Ltd. 2026-2026. All rights reserved.
 # ubs-optimizer is licensed under Mulan PSL v2.
 # You can use this software according to the terms and conditions of the Mulan PSL v2.
 # You may obtain a copy of Mulan PSL v2 at:
@@ -346,7 +346,10 @@ paths:
       summary: Enable UB devices
       description: >
         Validate and select the specified UB devices (when need_nic is true, NIC devices are added automatically based on NPU affinity),
-        call UBSE to allocate devices to obtain the bus instance GUID, then query the tid, uba, and size of that bus instance.
+        call UBSE to allocate devices to obtain the bus instance GUID and query the tid, uba, and size of that bus instance,
+        then apply the requested mac_list to the selected NIC VFEs with their SVLAN
+        (a random MAC address per VFE is generated when mac_list is omitted, and the SVLAN defaults to 1).
+        If the NIC VFE configuration fails, the written VFE settings are cleared and the bound devices are released.
         Returns tid, uba, size, bus_guid, and the list of bound devices.
       operationId: bind_npu_device
       tags:
@@ -423,6 +426,8 @@ paths:
         Based on the user-provided libvirt domain XML and UB device requirements, select and allocate UB/NPU devices on the local host,
         assemble the A5 NPU passthrough VM XML, and define and start the VM when the libvirt creation switch is enabled.
         With a NIC VFE, H2N is checked before NIC MAC/VFE configuration when required by h2n.mode.
+        A random locally administered MAC address is generated for each selected NIC VFE when mac_list
+        is omitted, and svlan defaults to 1 when omitted.
         The XML parameter can be XML content or the path to an XML file readable by the server.
       operationId: create_vm
       tags:
@@ -552,6 +557,28 @@ components:
           default: false
           description: Whether to automatically select NIC devices based on NPU affinity.
           example: false
+        mac_list:
+          type: array
+          nullable: true
+          minItems: 1
+          description: >-
+            MAC addresses for the NIC VFEs of the selected NPUs, matched by position: the first address
+            is assigned to the first NPU, the second to the second NPU, and so on. When omitted, a random
+            locally administered MAC address is generated for each NPU. When provided, the list must not
+            be empty, the count must equal the NPU count and the addresses must be unique. Each address
+            must be a unicast MAC address such as 02:00:00:00:00:01. Requires need_nic.
+          items:
+            type: string
+          example: ["02:00:00:00:00:01", "02:00:00:00:00:02"]
+        svlan:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 4094
+          description: >-
+            SVLAN written to every selected NIC VFE, from 1 to 4094. Defaults to 1 when omitted.
+            Requires need_nic.
+          example: 1
         npu_ids:
           type: array
           nullable: true
@@ -606,6 +633,26 @@ components:
           default: false
           description: Whether to automatically select NIC devices based on NPU affinity.
           example: false
+        mac_list:
+          type: array
+          nullable: true
+          minItems: 1
+          description: >-
+            MAC addresses for the NIC VFEs of the selected NPUs, matched by position: the first address
+            is assigned to the first NPU, the second to the second NPU, and so on. When omitted, a random
+            locally administered MAC address is generated for each NPU. When provided, the list must not
+            be empty, the count must equal the NPU count and the addresses must be unique. Each address
+            must be a unicast MAC address such as 02:00:00:00:00:01. Requires need_nic.
+          items:
+            type: string
+          example: ["02:00:00:00:00:01", "02:00:00:00:00:02"]
+        svlan:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 4094
+          description: SVLAN written to every selected NIC VFE, from 1 to 4094. Defaults to 1 when omitted. Requires need_nic.
+          example: 1
 
     UnbindNpuDeviceRequest:
       type: object
