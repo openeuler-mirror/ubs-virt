@@ -56,7 +56,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: refs/merge-requests/${{ inputs.pr_id }}/merge
+              ref: refs/merge-requests/${{ env.PR_ID }}/merge
               fetch-depth: 0
               allow-unsafe-pr-checkout: true
 
@@ -104,7 +104,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: refs/merge-requests/${{ inputs.pr_id }}/merge
+              ref: refs/merge-requests/${{ env.PR_ID }}/merge
               fetch-depth: 0
               allow-unsafe-pr-checkout: true
 
@@ -148,7 +148,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: refs/merge-requests/${{ inputs.pr_id }}/merge
+              ref: refs/merge-requests/${{ env.PR_ID }}/merge
               fetch-depth: 0
               allow-unsafe-pr-checkout: true
 
@@ -266,7 +266,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: refs/merge-requests/${{ inputs.pr_id }}/merge
+              ref: refs/merge-requests/${{ env.PR_ID }}/merge
               fetch-depth: 0
               allow-unsafe-pr-checkout: true
 
