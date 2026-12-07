@@ -583,13 +583,7 @@ vCANN-RT支持两种方式启动业务容器：
       ${image_name} /bin/bash
     ```
 
-    如果遇到容器启动报错`libboundscheck.so: cannot open shared object file: No such file or directory`或者`GLIBC_xxx not found`。解决办法：
-
-      1. 取消容器启动命令中ld.so.preload文件的映射，并重新启动容器。
-
-      2. 参照文末FAQ中对应的步骤执行。
-
-      3. 执行`export LD_PRELOAD=/opt/enpu/vcann-rt/lib/libvruntime.so`命令加载动态库。
+    如果遇到容器启动报错`libboundscheck.so: cannot open shared object file: No such file or directory`，解决办法：参考[FAQ 3](#faq3)；若报错为`GLIBC_xxx not found`，解决办法：参考[FAQ 2](#faq2)。
 
     **表 12 参数说明**<a id="table12"></a>
 
@@ -710,13 +704,18 @@ export ENPU_LOG_LEVEL=4
 
     在符合[软件版本](#version)支持范围的环境中，缺少未使用的高版本新增接口属于正常的版本差异提示；业务运行正常时无需处理。若同时出现业务调用失败，请确认业务容器使用受支持的 CANN Runtime 版本。
 
-2. 容器启动或者业务运行时报错`GLIBC_xxx not found`:
+2. <span id="faq2"></span>容器启动或者业务运行时报错`GLIBC_xxx not found`:
     
     由于GLIBC兼容性问题，运行环境和编译环境的GLIBC版本不兼容，建议运行环境的版本大于等于编译环境，或者在容器内编译。
 
-3. 容器启动或者业务运行时报错`libboundscheck.so: cannot open shared object file: No such file or directory`：
+3. <span id="faq3"></span>容器启动或者业务运行时报错`libboundscheck.so: cannot open shared object file: No such file or directory`：
 
-    由于软切分动态库在运行时依赖安全函数库，因此用户需要确保容器中存在安全函数库并能够被正常链接，可以参考 [https://gitcode.com/openeuler/libboundscheck](https://gitcode.com/openeuler/libboundscheck) 完成构建部署。
+    由于软切分动态库在运行时依赖安全函数库，因此用户需要确保容器中存在安全函数库并能够被正常链接，可以参考 [https://gitcode.com/openeuler/libboundscheck](https://gitcode.com/openeuler/libboundscheck) 完成构建并放在/usr/lib64/目录下，或参考如下命令进行构建部署。
+    ```bash
+    git clone https://gitcode.com/openeuler/libboundscheck.git
+    cd libboundscheck; make; cp lib/libboundscheck.so /usr/lib64/
+    ```
+   再修改容器创建命令，新增挂载目录"-v /usr/lib64/libboundscheck.so:/usr/lib64/libboundscheck.so"，重新创建容器即可。
 
 4. 容器内模型业务运行时报错`[SqCqManage] Alloc sq cq fail......`:
     
