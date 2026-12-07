@@ -566,23 +566,45 @@ vCANN-RT支持两种方式启动业务容器：
 
 2. 启动业务容器。
 
-    用户在启动容器时，需要将软切分相关动态库、文件和设备挂载到容器(具体可参见[表12](#table12))，容器启动命令可参考(假如使用第0张NPU卡)：
-
-    ```bash
-      docker run -it --name=${container_name} \
-      --device=/dev/davinci0:/dev/davinci0 \
-      --device=/dev/davinci_manager \
-      --device=/dev/hisi_hdc:/dev/hisi_hdc \
-      -v /usr/local/sbin:/usr/local/sbin \
-      -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
-      -v /dev/shm:/dev/shm \
-      -v /opt/enpu/vcann-rt/lib/libvruntime.so:/opt/enpu/vcann-rt/lib/libvruntime.so \
-      -v /opt/enpu/vcann-rt/tools/enpu-monitor:/opt/enpu/vcann-rt/tools/enpu-monitor \
-      -v /xxx/npu_info.config:/etc/enpu/vcann-rt/npu_info.config \
-      -v ${preload_path}/ld.so.preload:/etc/ld.so.preload \
-      ${image_name} /bin/bash
-    ```
-
+   用户在启动容器时，需要将软切分相关动态库、文件和设备挂载到容器(具体可参见[表12](#table12))，容器启动命令可参考(假如使用第0张NPU卡)：
+    > 
+    > 请根据实际产品选择以下容器创建命令。
+    >
+    > **950产品 容器创建命令参考如下：**
+    >
+    > ```bash
+    > docker run -it --name=${container_name} \
+    >   --device=/dev/davinci0:/dev/davinci0 \
+    >   --device=/dev/davinci_manager \
+    >   --device=/dev/ummu \
+    >   --device=/dev/uburma \
+    >   --device=/dev/hisi_hdc:/dev/hisi_hdc \
+    >   -v /usr/local/sbin:/usr/local/sbin \
+    >   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
+    >   -v /dev/shm:/dev/shm \
+    >   -v /opt/enpu/vcann-rt/lib/libvruntime.so:/opt/enpu/vcann-rt/lib/libvruntime.so \
+    >   -v /opt/enpu/vcann-rt/tools/enpu-monitor:/opt/enpu/vcann-rt/tools/enpu-monitor \
+    >   -v /xxx/npu_info.config:/etc/enpu/vcann-rt/npu_info.config \
+    >   -v ${preload_path}/ld.so.preload:/etc/ld.so.preload \
+    >   ${image_name} /bin/bash
+    > ```
+    >
+    > **其他产品 容器创建命令参考如下：**
+    >
+    > ```bash
+    > docker run -it --name=${container_name} \
+    >   --device=/dev/davinci0:/dev/davinci0 \
+    >   --device=/dev/davinci_manager \
+    >   --device=/dev/hisi_hdc:/dev/hisi_hdc \
+    >   -v /usr/local/sbin:/usr/local/sbin \
+    >   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
+    >   -v /dev/shm:/dev/shm \
+    >   -v /opt/enpu/vcann-rt/lib/libvruntime.so:/opt/enpu/vcann-rt/lib/libvruntime.so \
+    >   -v /opt/enpu/vcann-rt/tools/enpu-monitor:/opt/enpu/vcann-rt/tools/enpu-monitor \
+    >   -v /xxx/npu_info.config:/etc/enpu/vcann-rt/npu_info.config \
+    >   -v ${preload_path}/ld.so.preload:/etc/ld.so.preload \
+    >   ${image_name} /bin/bash
+    > ```
     如果遇到容器启动报错`libboundscheck.so: cannot open shared object file: No such file or directory`，解决办法：参考[FAQ 3](#faq3)；若报错为`GLIBC_xxx not found`，解决办法：参考[FAQ 2](#faq2)。
 
     **表 12 参数说明**<a id="table12"></a>
