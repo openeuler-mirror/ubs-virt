@@ -154,6 +154,23 @@ npu_tree_t *npu_tree_create(void)
     return tree;
 }
 
+static bool device_list_is_valid(const int *logic_ids, int actual_count, int capacity, int leaf_count)
+{
+    if (actual_count < 0 || actual_count > capacity || actual_count > MAX_NPU_PER_NODE - leaf_count) {
+        LOG_ERROR("[NPU-TREE] Invalid device list count=%d, capacity=%d, existing leaves=%d", actual_count, capacity,
+                  leaf_count);
+        return false;
+    }
+
+    for (int i = 0; i < actual_count; i++) {
+        if (logic_ids[i] < 0 || logic_ids[i] >= MAX_NPU_PER_NODE) {
+            LOG_ERROR("[NPU-TREE] Invalid logic_id=%d at device list index %d", logic_ids[i], i);
+            return false;
+        }
+    }
+    return true;
+}
+
 int npu_tree_init(npu_tree_t *tree)
 {
     CHECK_NULL_RET(tree, ENPU_INVALID_PARAM);
@@ -197,6 +214,11 @@ int npu_tree_init(npu_tree_t *tree)
         free(logic_ids);
         pthread_mutex_unlock(&tree->tree_lock);
         LOG_ERROR("[NPU-TREE] Failed to get device list");
+        return ENPU_FAIL;
+    }
+    if (!device_list_is_valid(logic_ids, actual_count, device_count, tree->leaf_count)) {
+        free(logic_ids);
+        pthread_mutex_unlock(&tree->tree_lock);
         return ENPU_FAIL;
     }
 
@@ -274,9 +296,7 @@ int npu_tree_init(npu_tree_t *tree)
         tree->leaves[tree->leaf_count++] = node;
         LOG_INFO("[NPU-TREE] npu_tree: built DIE phy_id=%d die_id=%s hbm=%luMB aicore=%d", node->meta.phy_id,
                  node->meta.die_id, (unsigned long)dev_info.total_memory, dev_info.total_aicore);
-        if (logic_ids[i] < MAX_NPU_PER_NODE) {
-            tree->query_table[logic_ids[i]] = node;
-        }
+        tree->query_table[logic_ids[i]] = node;
 
         /* 预留能力: DIE→CARD 层级关系（card_nodes 数组 / parent 链）由后续交付版本补充, 
          * 当前 DIE 节点 parent 保持 NULL, mask 汇聚逻辑暂不生效.  */
@@ -331,6 +351,11 @@ int npu_tree_init_with_adapter(npu_tree_t *tree, dcmi_adapter_t *adapter)
         free(logic_ids);
         pthread_mutex_unlock(&tree->tree_lock);
         LOG_ERROR("[NPU-TREE] Failed to get device list");
+        return ENPU_FAIL;
+    }
+    if (!device_list_is_valid(logic_ids, actual_count, device_count, tree->leaf_count)) {
+        free(logic_ids);
+        pthread_mutex_unlock(&tree->tree_lock);
         return ENPU_FAIL;
     }
 
@@ -409,9 +434,7 @@ int npu_tree_init_with_adapter(npu_tree_t *tree, dcmi_adapter_t *adapter)
         tree->leaves[tree->leaf_count++] = node;
         LOG_INFO("[NPU-TREE] npu_tree: built DIE phy_id=%d die_id=%s hbm=%luMB aicore=%d", node->meta.phy_id,
                  node->meta.die_id, (unsigned long)dev_info.total_memory, dev_info.total_aicore);
-        if (logic_ids[i] < MAX_NPU_PER_NODE) {
-            tree->query_table[logic_ids[i]] = node;
-        }
+        tree->query_table[logic_ids[i]] = node;
 
         /* 预留能力: DIE→CARD 层级关系（card_nodes 数组 / parent 链）由后续交付版本补充, 
          * 当前 DIE 节点 parent 保持 NULL, mask 汇聚逻辑暂不生效.  */
