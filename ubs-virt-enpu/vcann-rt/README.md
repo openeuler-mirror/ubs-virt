@@ -144,7 +144,7 @@ npu-smi set -t multi-die-policy -d ${value}
 
 ```shell
 git clone https://gitcode.com/openeuler/ubs-virt.git
-cd ubs-virt-enpu/vcann-rt
+cd ubs-virt/ubs-virt-enpu/vcann-rt
 ```
 
 ### 源码目录结构
