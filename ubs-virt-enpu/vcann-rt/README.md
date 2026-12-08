@@ -166,7 +166,7 @@ cd ubs-virt/ubs-virt-enpu/vcann-rt
 
 ### 方式一：随 enpu-manager 一体化 RPM 交付（推荐）
 
-按 [enpu-manager 打包与部署说明](../enpu-manager/README.md#部署)生成并安装一体化 RPM。安装后可检查两个文件的位置：
+按 [enpu-manager 打包与部署说明](../enpu-manager/README.md#编译)生成并安装一体化 RPM。安装后可检查两个文件的位置：
 
 ```shell
 rpm -ql enpu-manager | grep vcann-rt
