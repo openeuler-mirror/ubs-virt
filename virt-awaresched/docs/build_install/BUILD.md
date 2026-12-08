@@ -79,6 +79,7 @@ bash build.sh package
 docker pull swr.cn-north-4.myhuaweicloud.com/ubscore/ubs-virt:oe2403-v1
 ```
 
+> [!NOTE] 说明
 > 若返回 `denied` 或 `unauthorized`，请向镜像仓库管理员申请读取权限后重试。
 
 ### 启动构建容器
@@ -92,9 +93,10 @@ docker run -it \
     /bin/bash
 ```
 
-> 源码编译、单元测试不需要将宿主机的 `/lib/modules` 等目录挂载到容器，也不需要额外的内核能力。
->
-> 首次构建 UT 时，构建系统会下载 GoogleTest、MockCpp 及 MockCpp ARM64 补丁，需确保容器可以访问 `cmake/gtest.cmake` 和 `cmake/mockcpp.cmake` 中配置的下载地址。
+> [!NOTE] 说明
+> 
+> * 源码编译、单元测试不需要将宿主机的 `/lib/modules` 等目录挂载到容器，也不需要额外的内核能力。
+> * 首次构建 UT 时，构建系统会下载 GoogleTest、MockCpp 及 MockCpp ARM64 补丁，需确保容器可以访问 `cmake/gtest.cmake` 和 `cmake/mockcpp.cmake` 中配置的下载地址。
 
 ### 在容器内构建
 

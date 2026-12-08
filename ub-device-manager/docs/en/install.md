@@ -1,0 +1,431 @@
+# ub-device-manager Installation and Deployment Guide
+
+## 1. Environment Requirements
+
+The commands in this document are executed as the root user by default and apply to RPMs built with Python 3.11.
+
+| Item | Requirement |
+| --- | --- |
+| Product | Atlas 850E server / Atlas 950 SuperPoD server |
+| Operating system | openEuler 24.03 LTS SP4 |
+| Architecture | aarch64 |
+| Python | Python 3.11 |
+| Software package | `ub-device-manager-*.aarch64.rpm` |
+| Dependencies | `libvirt virtualization component`, `QEMU virtualization component`, `python3-libvirt`, `edk2-aarch64`, `ubs-engine` |
+
+Before use, install a working UB Service Core Engine (UBS Engine) and the associated QEMU and libvirt virtualization components that support UnifiedBus (UB) passthrough, among others.
+
+Ensure that the preceding environment meets the requirements. This document focuses on installing ub-device-manager and its dependencies. For the specific installation steps of product-specific drivers and the operating system, see the relevant documentation.
+
+## 2. Checking and Installing Dependencies
+
+### 2.1 Checking Dependencies
+
+#### 2.1.1 Checking Virtualization Components
+
+To check whether the QEMU and libvirt virtualization components are installed, run the following command:
+
+```bash
+rpm -q qemu libvirt python3-libvirt libvirt-client libvirt-devel
+```
+
+Example output:
+
+```output
+qemu-8.2.0-93.oe2403sp3.aarch64
+libvirt-9.10.0-45.oe2403sp4.aarch64
+python3-libvirt-9.10.0-2.oe2403sp4.aarch64
+libvirt-client-9.10.0-45.oe2403sp4.aarch64
+libvirt-devel-9.10.0-45.oe2403sp4.aarch64
+```
+
+#### 2.1.2 Checking UBS Engine
+
+To check whether UBS Engine and related software packages are installed, run the following command:
+
+```bash
+rpm -q ubs-engine ubs-engine-client-libs python3-ubs-engine ipmitool
+```
+
+Example output:
+
+```output
+ubs-engine-1.0.1-1.aarch64
+ubs-engine-client-libs-1.0.1-1.aarch64
+python3-ubs-engine-1.0.1-1.noarch
+ipmitool-1.8.18-24.oe2403sp4.aarch64
+```
+
+#### 2.1.3 Checking Basic Tools
+
+To check whether the required basic tools are installed, run the following command:
+
+```bash
+rpm -q sudo dmidecode
+```
+
+Example output:
+
+```output
+sudo-1.9.15p5-8.oe2403sp4.aarch64
+dmidecode-3.5-4.oe2403sp4.aarch64
+```
+
+#### 2.1.4 Checking Python Dependencies
+
+1. Run the following command to check whether the Python dependencies of ub-device-manager are installed:
+
+    ```bash
+    python3.11 -c \
+    "import fastapi, uvicorn, pydantic, loguru, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
+    ```
+
+2. If the output contains `Python dependencies available`, the Python dependencies are installed.
+
+> [!NOTE]
+> If all checks in 2.1.1 through 2.1.4 meet the requirements, skip section 2.2. Otherwise, perform the operations in section 2.2 to install the missing dependencies.
+
+### 2.2 Installing Dependencies
+
+#### 2.2.1 Configuring the openEuler Software Repository
+
+1. Edit the software repository configuration file:
+
+    ```bash
+    vi /etc/yum.repos.d/openEuler.repo
+    ```
+
+2. Add the following content:
+
+    ```ini
+    [openEuler-everything]
+    name=openEuler-everything
+    baseurl=http://repo.openeuler.org/openEuler-24.03-LTS-SP4/everything/aarch64/
+    enabled=1
+    gpgcheck=0
+
+    [openEuler-EPOL]
+    name=openEuler-epol
+    baseurl=http://repo.openeuler.org/openEuler-24.03-LTS-SP4/EPOL/main/aarch64/
+    enabled=1
+    gpgcheck=0
+
+    [openEuler-update]
+    name=openEuler-update
+    baseurl=http://repo.openeuler.org/openEuler-24.03-LTS-SP4/update/aarch64/
+    enabled=1
+    gpgcheck=0
+    ```
+
+3. After editing and saving the file, run the following commands to rebuild the software repository cache:
+
+    ```bash
+    dnf clean all
+    dnf makecache
+    ```
+
+#### 2.2.2 Installing Virtualization Components
+
+1. Run the following command to install the virtualization components libvirt and QEMU, python3-libvirt, and edk2-aarch64:
+
+    ```bash
+    dnf install -y  qemu* libvirt* python3-libvirt edk2-aarch64
+    ```
+
+2. Edit the libvirt configuration file:
+
+    ```bash
+    vi /etc/libvirt/libvirtd.conf
+    ```
+
+3. Set `auth_unix_rw` to `"none"`. If this configuration item already exists, modify and uncomment the original configuration to avoid adding a duplicate entry. This configuration disables connection authentication for the local Unix read/write socket.
+
+    ```ini
+    auth_unix_rw = "none"
+    ```
+
+4. After saving, restart libvirtd to apply the configuration:
+
+    ```bash
+    systemctl restart libvirtd
+    ```
+
+5. Verify basic functionality by running the following `virsh` command:
+
+    ```bash
+    virsh list --all
+    ```
+
+6. Check the libvirtd service status. If the status is `active (running)`, libvirtd has started successfully.
+
+    ```bash
+    systemctl status libvirtd
+    ```
+
+#### 2.2.3 Installing UBS Engine
+
+To install UBS Engine and related dependencies, run the following commands:
+
+```bash
+export ENABLE_AI=true
+env ENABLE_AI=true dnf install -y ubs-engine
+dnf install -y ubs-engine-client-libs python3-ubs-engine ipmitool
+```
+
+UBS Engine access authorization is configured after the ub-device-manager RPM is installed and the service account is created. See [Configuring UBS Engine Access Permissions](#33-configuring-ubs-engine-access-permissions).
+
+#### 2.2.4 Installing Basic Tools
+
+1. Run the following command to install tools related to dmidecode:
+
+    ```bash
+    dnf install -y sudo dmidecode
+    ```
+
+2. Run the following command to verify basic functionality:
+
+    ```bash
+    sudo dmidecode -t 131
+    ```
+
+3. Ensure that the command returns output and that, in the Header and Data fields of the output, the fifth byte is `00` rather than `FF`.
+
+    Example output:
+
+    ```output
+    # sudo dmidecode -t 131
+    # dmidecode 3.5
+    Getting SMBIOS data from sysfs.
+    SMBIOS 3.6.0 present.
+    # SMBIOS implementations newer than version 3.5.0 are not
+    # fully supported by this version of dmidecode.
+
+    Handle 0x0032, DMI type 131, 77 bytes
+    OEM-specific Type
+        Header and Data:
+        83 4D 32 00 00 FF FF FF 08 02 00 00 00 FF FF 01
+        00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+        00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+        00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+        00 00 00 00 00 00 00 00 00 00 00 00 00
+        Strings:
+        UB INFO
+    ```
+
+    > [!NOTE]
+    >
+    > - In the example output, the fifth byte of the Header and Data fields is `00`.
+    > - In SMBIOS, the fifth byte of the Header and Data fields is the Flag field, which indicates whether the BMC obtained the data. `00` indicates success and `FF` indicates failure. The BMC must obtain the data successfully; otherwise, subsequent NPU passthrough VM workflows are affected.
+
+#### 2.2.5 Installing Python Dependencies
+
+1. Run the following command to download the Python dependencies required to run ub-device-manager:
+
+    ```bash
+    python3.11 -m pip install -i https://pypi.org/simple \
+      'fastapi>=0.115,<1' \
+      'uvicorn>=0.30,<1' \
+      'pydantic>=2.7,<3' \
+      'loguru>=0.7,<1' \
+      'httpx>=0.27,<1' \
+      'typer>=0.12,<1' \
+      'rich>=13,<15' \
+      'PyYAML>=6,<7' \
+      'defusedxml>=0.7,<1'
+    ```
+
+2. After the installation is complete, run the following command to verify that the dependencies are installed successfully:
+
+    ```bash
+    python3.11 -c \
+    "import fastapi, uvicorn, pydantic, loguru, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
+    ```
+
+3. If the output contains `Python dependencies available`, the Python dependencies are installed.
+
+## 3. Installing the Software Package
+
+### 3.1 Installing the RPM
+
+1. Go to the directory that contains the ub-device-manager RPM package and view the package to be installed:
+
+    ```bash
+    ls -lh ub-device-manager-*.aarch64.rpm
+    ```
+
+2. Ensure that the matched file is the target version to install, and then run the following command:
+
+    ```bash
+    rpm -ivh ub-device-manager-*.aarch64.rpm
+    ```
+
+3. Check the installation result:
+
+    ```bash
+    rpm -q ub-device-manager
+    ```
+
+4. The installation process performs the following operations:
+
+   - Creates the service account and user group `ub-device-manager`.
+   - Installs the server, CLI, and Python SDK.
+   - Installs the configuration file, systemd service file, and SMBIOS read authorization file.
+   - Enables the service to start on boot, but does not start the service immediately.
+
+### 3.2 Installation Paths
+
+| Content | Path |
+| --- | --- |
+| Server, CLI, and SDK code | `/usr/lib/python3.11/site-packages/ub_device_manager/` |
+| CLI entry point | `/usr/bin/ubdmctl` |
+| Configuration file | `/etc/ub_device_manager/ub_device_manager.toml` |
+| systemd service file | `/etc/systemd/system/ub-device-manager.service` |
+| SMBIOS read authorization | `/etc/sudoers.d/ub-device-manager-smbios` |
+| Log directory | `/var/log/ub_device_manager/` |
+
+After installation, adjust the configuration as needed by referring to the [Configuration File](./configuration.md), and complete the following access authorization before starting the service.
+
+### 3.3 Configuring UBS Engine Access Permissions
+
+The following steps are performed after the ub-device-manager RPM is installed. Even if the dependencies are already installed and you skip [Installing Dependencies](#22-installing-dependencies), you must still check the authorization configuration in this section.
+
+1. Add the `ub-device-manager` service account to the `ubse` group:
+
+    ```bash
+    usermod -aG ubse ub-device-manager
+    id ub-device-manager
+    ```
+
+2. Edit the UBS Engine permission configuration file:
+
+    ```bash
+    vi /etc/ubse/ubse_auth_default.conf
+    ```
+
+3. Add the following content to the existing `[auth.user.default]` configuration section. If the user already exists, you must check and modify the original configuration to avoid adding a duplicate entry:
+
+    ```ini
+    ub-device-manager = default_op
+    ```
+
+4. Retain the original configurations of other users. After ongoing UBS Engine operations are complete, restart the service to apply the authorization:
+
+    ```bash
+    systemctl restart ubse
+    systemctl status ubse --no-pager
+    ```
+
+5. Confirm that the status is `active (running)`, and then start or restart ub-device-manager so that the service process uses the updated group permissions.
+
+## 4. Starting and Verifying
+
+### 4.1 Starting the Service
+
+After confirming that the dependent services and access permissions are configured, start ub-device-manager:
+
+```bash
+systemctl daemon-reload
+systemctl restart ub-device-manager
+```
+
+### 4.2 Checking Service Status
+
+```bash
+systemctl status ub-device-manager --no-pager
+```
+
+> [!NOTE]
+> If the status is `active (running)`, the service process is running.
+
+### 4.3 Verifying the NPU Query Function
+
+```bash
+ubdmctl npu list
+```
+
+Example output:
+
+```text
+✔ Execution successful.
+┏━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┓
+┃ id  ┃ guid                                  ┃ bus_guid ┃
+┡━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━┩
+│ 1-1 │ cc08-a002-0-2-000000-000000e70e940189 │          │
+│ 1-2 │ cc08-a002-0-2-000000-000000e70e94018a │          │
+│ 1-3 │ cc08-a002-0-2-000000-000000e70e94018b │          │
+│ 1-4 │ cc08-a002-0-2-000000-000000e70e94018c │          │
+│ 1-5 │ cc08-a002-0-2-000000-000000e70e940089 │          │
+│ 1-6 │ cc08-a002-0-2-000000-000000e70e94008a │          │
+│ 1-7 │ cc08-a002-0-2-000000-000000e70e94008b │          │
+│ 1-8 │ cc08-a002-0-2-000000-000000e70e94008c │          │
+└─────┴───────────────────────────────────────┴──────────┘
+```
+
+The actual device IDs, GUIDs, and binding states depend on the query results in the current environment.
+
+## 5. Upgrading
+
+This document uses the approach of uninstalling the old version and then installing the new version.
+
+Before upgrading, ensure that ongoing virtual machine (VM) creation, deletion, and device operations are complete, and back up the configuration and logs as needed.
+
+### 5.1 Uninstalling the Old Version
+
+```bash
+rpm -e ub-device-manager
+```
+
+### 5.2 Installing the New Version
+
+Go to the directory that contains the new-version RPM package, confirm that the matched file in the directory is the target version, and then run the following command:
+
+```bash
+rpm -ivh ub-device-manager-*.aarch64.rpm
+```
+
+Check the installed version:
+
+```bash
+rpm -q ub-device-manager
+```
+
+### 5.3 Checking the Configuration and Starting
+
+Check the dependencies, configuration, and access permissions against the requirements of the new version, and then run the following command:
+
+```bash
+systemctl daemon-reload
+systemctl start ub-device-manager
+systemctl status ub-device-manager --no-pager
+```
+
+Verify the NPU query function:
+
+```bash
+ubdmctl npu list
+```
+
+## 6. Uninstalling
+
+### 6.1 Preparations Before Uninstallation
+
+Before uninstallation, wait for ongoing operations to complete and back up the configuration and logs as needed.
+
+Uninstalling the software package does not automatically delete VMs, VM disks, or release bound UB devices. If these business resources are no longer in use, you must complete their deletion and unbinding through ub-device-manager before uninstallation to avoid tying up resources in the long term.
+
+Undefining an NPU passthrough VM only through `virsh` does not call UBS Engine to release its device bindings. You must complete VM deletion and the related device unbinding through the ub-device-manager VM deletion process. If the VM has already been undefined by other means, you must unbind the devices separately.
+
+### 6.2 Uninstalling the Software Package
+
+```bash
+rpm -e ub-device-manager
+```
+
+### 6.3 Checking the Uninstallation Result
+
+```bash
+rpm -q ub-device-manager
+```
+
+> [!NOTE]
+> After a successful uninstallation, a message indicates that the software package is not installed.

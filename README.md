@@ -63,7 +63,7 @@ virt-awaresched 的 RPM 安装后文件布局符合 openEuler 打包规范：可
 
 ## 目录说明
 
-```
+```text
 ubs-virt
 ├── docs               # 组件总览文档与各组件用户文档
 ├── virt-awaresched    # 虚拟化感知调度调优服务（含 src 源码与 test 测试用例）

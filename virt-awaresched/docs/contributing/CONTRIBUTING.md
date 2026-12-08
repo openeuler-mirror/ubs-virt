@@ -44,7 +44,7 @@
 
 - **操作系统**：openEuler 24.03 LTS SP3 或更高版本
 - **编译器**：GCC ≥ 9.3 或 Clang ≥ 12
-- **构建工具**：CMake ≥ 3.18, Ninja（可选）
+- **构建工具**：CMake ≥ 3.18，Ninja（可选）
 
 ### 构建与测试
 
@@ -101,7 +101,7 @@
     - `refactor`：重构（无功能变更）
     - `ci`：CI/CD 配置
     - `perf`：性能优化
-- **scope**（可选）：模块名，如 `mem`, `sdk`, `ha`。
+- **scope**（可选）：模块名，如 `mem`，`sdk`，`ha`。
 - **subject**：简明描述（≤50 字符）。
 - **body**（可选）：详细说明、关联 Issue 等。
 
@@ -138,7 +138,7 @@ feat(mem): add round-robin scheduling algorithm
 
 - **新增功能必须包含单元测试（UT）**，覆盖率建议 ≥80%。
 - 涉及多节点/资源交互的逻辑需提供集成测试（IT）。
-- 测试代码位于 `test/` , 按照功能模块添加对应子目录与测试文件, 命名规范：`Test<Module><Feature>.cpp`。
+- 测试代码位于 `test/` ，按照功能模块添加对应子目录与测试文件，命名规范：`Test<Module><Feature>.cpp`。
 
 ---
 

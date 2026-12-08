@@ -88,7 +88,7 @@
       | system.sched_collector | 取值：{enable, disable}<br>默认：enable | 启用进程调度器分析 | enable：启用<br>disable：关闭 |
       | system.numa_collector | 取值：{enable, disable}<br>默认：enable | 启用NUMA内存访问监管 | enable：启用<br>disable：关闭 |
 
-      > 说明
+      > [!NOTE] 说明
       >
       > - 尽可能将表eBPF指标采集配置说明中的{system.ipi_collector，system.sched_collector，system.numa_collector}全部启用，错误的数据会导致调优项判断异常。
       > - 虚拟机和物理机的正常通信要求配置免密和主机名解析。

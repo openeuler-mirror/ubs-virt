@@ -6,7 +6,7 @@
 ubs-opt-tuner start
 ```
 
-> 说明
+> [!NOTE] 说明
 >
 > 将虚拟机性能数据拷贝到物理机对应路径后，执行该命令，ubs-optimizer会给出可配置优化项表格。
 
