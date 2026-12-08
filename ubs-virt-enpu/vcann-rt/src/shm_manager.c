@@ -146,6 +146,11 @@ int shm_update_hbm_request(shm_state_t *state, int32_t vnpu_id, uint64_t request
         return ENPU_FAIL;
     }
 
+    if (request_quota > UINT64_MAX / MB_TO_B) {
+        LOG_ERROR("HBM request for vnpu_id %d cannot be represented in bytes: %lu MiB", vnpu_id, request_quota);
+        return ENPU_FAIL;
+    }
+
     atomic_store(&entry->hbm_request, request_quota);
     LOG_DEBUG("Updated hbm_request for vnpu_id %d to %lu", vnpu_id, request_quota);
 
@@ -171,62 +176,51 @@ int shm_update_used(shm_state_t *state, int32_t vnpu_id, uint64_t used)
     return ENPU_SUCCESS;
 }
 
-uint64_t shm_get_dynamic_free(shm_state_t *state)
+static uint64_t shm_get_hbm_free(shm_state_t *state, bool include_borrowed)
 {
     if (state == NULL) {
         LOG_ERROR("shm_state is NULL");
         return 0;
     }
 
-    uint64_t total_used = 0;
-    uint64_t total_hbm_request = 0;
-
+    uint64_t remaining = state->hbm_total;
     for (int vnpu_id = 0; vnpu_id < MAX_VNPU_PER_DIE; vnpu_id++) {
-        if (vnpu_bitmap_test(state->vnpu_bitmap, vnpu_id)) {
-            uint64_t used = atomic_load(&state->entries[vnpu_id].hbm_used);
-            uint64_t hbm_request = atomic_load(&state->entries[vnpu_id].hbm_request) * MB_TO_B;
-            if (used > hbm_request) {
-                total_used = total_used + used - hbm_request;
-            }
-            total_hbm_request += hbm_request;
+        if (!vnpu_bitmap_test(state->vnpu_bitmap, vnpu_id)) {
+            continue;
         }
-    }
 
-    /* 无符号下溢保护: 配额总和超出 hbm_total 时按 0 处理, 不回绕成巨大值 */
-    if (state->hbm_total <= total_hbm_request) {
-        LOG_DEBUG("Dynamic free exhausted: hbm_total=%lu, total_request=%lu", state->hbm_total, total_hbm_request);
-        return 0;
+        uint64_t request_mib = atomic_load(&state->entries[vnpu_id].hbm_request);
+        /* Check the byte budget before converting MiB so even invalid shared values cannot wrap. */
+        if (request_mib > remaining / MB_TO_B) {
+            return 0;
+        }
+        uint64_t charged = request_mib * MB_TO_B;
+        if (include_borrowed) {
+            uint64_t used = atomic_load(&state->entries[vnpu_id].hbm_used);
+            if (used > charged) {
+                charged = used;
+            }
+        }
+        if (charged > remaining) {
+            return 0;
+        }
+        remaining -= charged;
     }
-    uint64_t dynamic_free =
-        (state->hbm_total - total_hbm_request > total_used) ? state->hbm_total - total_hbm_request - total_used : 0;
-    LOG_DEBUG("Dynamic free: hbm_total=%lu, total_request=%lu, total_used=%lu, dynamic_free=%lu", state->hbm_total,
-              total_hbm_request, total_used, dynamic_free);
+    return remaining;
+}
 
-    return dynamic_free;
+uint64_t shm_get_dynamic_free(shm_state_t *state)
+{
+    uint64_t remaining = shm_get_hbm_free(state, true);
+    LOG_DEBUG("Dynamic free: %lu bytes", remaining);
+    return remaining;
 }
 
 uint64_t shm_get_hbm_request_free(shm_state_t *state)
 {
-    if (state == NULL) {
-        LOG_ERROR("shm_state is NULL");
-        return 0;
-    }
-
-    uint64_t total_hbm_request = 0;
-
-    for (int vnpu_id = 0; vnpu_id < MAX_VNPU_PER_DIE; vnpu_id++) {
-        if (vnpu_bitmap_test(state->vnpu_bitmap, vnpu_id)) {
-            uint64_t hbm_request = atomic_load(&state->entries[vnpu_id].hbm_request) * MB_TO_B;
-            total_hbm_request += hbm_request;
-        }
-    }
-
-    /* 无符号下溢保护: 配额总和超出 hbm_total 时按 0 处理, 不回绕成巨大值 */
-    uint64_t hbm_request_free = (state->hbm_total > total_hbm_request) ? state->hbm_total - total_hbm_request : 0;
-    LOG_DEBUG("HBM request free: hbm_total=%lu, total_hbm_request=%lu, hbm_request_free=%lu", state->hbm_total,
-              total_hbm_request, hbm_request_free);
-
-    return hbm_request_free;
+    uint64_t remaining = shm_get_hbm_free(state, false);
+    LOG_DEBUG("HBM request free: %lu bytes", remaining);
+    return remaining;
 }
 
 int shm_check_swap_cmd(shm_state_t *state, int32_t *vnpu_id, int32_t *action)

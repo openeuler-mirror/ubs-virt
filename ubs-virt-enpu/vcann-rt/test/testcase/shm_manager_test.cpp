@@ -175,6 +175,45 @@ TEST_F(ShmManagerTest, ShmGetDynamicFreeExhausted)
     EXPECT_EQ(freeSize, 0);
 }
 
+TEST_F(ShmManagerTest, OversizedHbmRequestIsRejectedAtWriteAndRead)
+{
+    shm_state_t state = {0};
+    state.hbm_total = 16ULL * MB_TO_B;
+    vnpu_bitmap_set(state.vnpu_bitmap, 0);
+    ASSERT_EQ(shm_update_hbm_request(&state, 0, 1), ENPU_SUCCESS);
+
+    constexpr uint64_t oversizedRequest = UINT64_MAX / MB_TO_B + 1;
+    EXPECT_EQ(shm_update_hbm_request(&state, 0, oversizedRequest), ENPU_FAIL);
+    EXPECT_EQ(state.entries[0].hbm_request, 1U);
+    EXPECT_EQ(shm_get_hbm_request_free(&state), 15ULL * MB_TO_B);
+
+    // Account for invalid data already present in the shared state.
+    state.entries[0].hbm_request = oversizedRequest;
+    EXPECT_EQ(shm_get_hbm_request_free(&state), 0U);
+    EXPECT_EQ(shm_get_dynamic_free(&state), 0U);
+}
+
+TEST_F(ShmManagerTest, ExcessiveHbmTotalsReportNoFreeCapacity)
+{
+    shm_state_t state = {0};
+    state.hbm_total = UINT64_MAX;
+    vnpu_bitmap_set(state.vnpu_bitmap, 0);
+    vnpu_bitmap_set(state.vnpu_bitmap, 1);
+
+    constexpr uint64_t maxRequest = UINT64_MAX / MB_TO_B;
+    state.entries[0].hbm_request = maxRequest;
+    state.entries[1].hbm_request = maxRequest;
+    EXPECT_EQ(shm_get_hbm_request_free(&state), 0U);
+    EXPECT_EQ(shm_get_dynamic_free(&state), 0U);
+
+    state.entries[0].hbm_request = 0;
+    state.entries[1].hbm_request = 0;
+    state.entries[0].hbm_used = UINT64_MAX / 2 + 1;
+    state.entries[1].hbm_used = UINT64_MAX / 2 + 1;
+    EXPECT_EQ(shm_get_hbm_request_free(&state), UINT64_MAX);
+    EXPECT_EQ(shm_get_dynamic_free(&state), 0U);
+}
+
 TEST_F(ShmManagerTest, ShmGetHbmRequestFreeNullState)
 {
     uint64_t freeSize = shm_get_hbm_request_free(NULL);

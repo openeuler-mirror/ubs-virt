@@ -192,7 +192,6 @@ TEST_F(EventTest, aclrtDestroyEventImplTest)
 TEST_F(EventTest, rtStreamDestroyTest)
 {
     rtStream_t stream = nullptr;
-    MOCKER(core_limiter).stubs().with(mockcpp::any(), mockcpp::any(), mockcpp::any());
     rtError_t ret = rtStreamDestroy(stream);
     EXPECT_EQ(ret, ACL_RT_SUCCESS);
 }
@@ -200,7 +199,6 @@ TEST_F(EventTest, rtStreamDestroyTest)
 TEST_F(EventTest, aclrtDestroyStreamTest)
 {
     rtStream_t stream = nullptr;
-    MOCKER(core_limiter).stubs().with(mockcpp::any(), mockcpp::any(), mockcpp::any());
     rtError_t ret = aclrtDestroyStream(stream);
     EXPECT_EQ(ret, ACL_RT_SUCCESS);
 }

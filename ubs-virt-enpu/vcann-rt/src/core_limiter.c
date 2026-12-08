@@ -22,6 +22,7 @@
 #include "launch_budget.h"
 #include "npu_manager.h"
 #include "runtime_hook.h"
+#include "stream_drain.h"
 #include "utils.h"
 #include "vnpu_stats.h"
 
@@ -36,6 +37,16 @@ static atomic_bool g_aclrt_impl_hook_enable = true;
 static atomic_bool g_vnpu_stats_enable = true;
 
 cache_streams_t g_cache_streams = {.num_streams = 0, .streams = {NULL}};
+
+typedef struct stream_destroy_operation {
+    rtStream_t stream;
+    pthread_t owner;
+    bool lock_held;
+    bool destroyed;
+    struct stream_destroy_operation *next;
+} stream_destroy_operation_t;
+
+static stream_destroy_operation_t *g_stream_destroys; /* Protected by g_sched_mutex. */
 
 static bool is_normal_priority_vnpu(int vnpu_id);
 bool is_vnpu_alive(int vnpu_id);
@@ -172,6 +183,16 @@ bool get_vnpu_stats_enable(void)
 void set_vnpu_stats_enable(bool enable)
 {
     atomic_store(&g_vnpu_stats_enable, enable);
+}
+
+static stream_destroy_operation_t *find_stream_destroy_locked(rtStream_t stream)
+{
+    for (stream_destroy_operation_t *operation = g_stream_destroys; operation != NULL; operation = operation->next) {
+        if (operation->stream == stream) {
+            return operation;
+        }
+    }
+    return NULL;
 }
 
 static void restore_streams_locked(rtStream_t stream)
@@ -458,6 +479,11 @@ uint64_t scheduler_drain_turn(uint8_t turn, bool *complete)
     int remaining = 0;
     for (int i = 0; i < g_cache_streams.num_streams; ++i) {
         rtStream_t stream = g_cache_streams.streams[i];
+        if (find_stream_destroy_locked(stream) != NULL) {
+            g_cache_streams.streams[remaining++] = stream;
+            succeeded = false;
+            continue;
+        }
         if (stream_is_capturing_locked(stream)) {
             g_cache_streams.streams[remaining++] = stream;
             continue;
@@ -1245,10 +1271,12 @@ static void remove_stream_locked(void *unused, rtStream_t stm)
                 g_cache_streams.streams[j - 1] = g_cache_streams.streams[j];
             }
             g_cache_streams.num_streams -= 1;
-            (void)hashmap_remove(stream_map, (void *)stm);
             LOG_DEBUG("Stream position %d removed.", i);
             break;
         }
+    }
+    if (stream_map != NULL && stm != NULL) {
+        (void)hashmap_remove(stream_map, (void *)stm);
     }
 }
 
@@ -1615,6 +1643,62 @@ void remove_stream(void *unused, rtStream_t stm)
     CHECK_COND_RETURN(rc != 0, "Failed to lock stream bookkeeping: rc=%d", rc);
     remove_stream_locked(unused, stm);
     pthread_mutex_unlock(&g_sched_mutex);
+}
+
+static void finish_stream_destroy(void *arg)
+{
+    stream_destroy_operation_t *operation = arg;
+    if (!operation->lock_held) {
+        pthread_mutex_lock(&g_sched_mutex);
+    }
+    stream_destroy_operation_t **link = &g_stream_destroys;
+    while (*link != operation) {
+        link = &(*link)->next;
+    }
+    *link = operation->next;
+    if (operation->destroyed) {
+        remove_stream_locked(NULL, operation->stream);
+    }
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
+aclError destroy_tracked_stream(rtStream_t stream, aclError (*destroy)(rtStream_t stream))
+{
+    if (stream == NULL) {
+        return destroy(stream);
+    }
+
+    pthread_t self = pthread_self();
+    int rc = pthread_mutex_lock(&g_sched_mutex);
+    CHECK_COND_RETURN_(rc != 0, ACL_ERROR_FAILURE, "Failed to lock stream bookkeeping: rc=%d", rc);
+    stream_destroy_operation_t *active = find_stream_destroy_locked(stream);
+    if (active != NULL) {
+        bool nested = pthread_equal(active->owner, self);
+        pthread_mutex_unlock(&g_sched_mutex);
+        /* One Runtime destroy entry point may forward to another on the same thread. */
+        return nested ? destroy(stream) : ACL_ERROR_FAILURE;
+    }
+
+    stream_destroy_operation_t operation = {.stream = stream, .owner = self, .next = g_stream_destroys};
+    g_stream_destroys = &operation;
+    pthread_mutex_unlock(&g_sched_mutex);
+
+    aclError ret = ACL_ERROR_FAILURE;
+    pthread_cleanup_push(finish_stream_destroy, &operation);
+    if (stream_drain_wait_stream(stream)) {
+        /* Keep destroy and successful removal in one critical section. A different thread
+         * can register a reused handle only after the old stream's bookkeeping is gone. */
+        rc = pthread_mutex_lock(&g_sched_mutex);
+        if (rc == 0) {
+            operation.lock_held = true;
+            ret = destroy(stream);
+            operation.destroyed = ret == ACL_RT_SUCCESS;
+        } else {
+            LOG_ERROR("Failed to lock stream bookkeeping before destroy: rc=%d", rc);
+        }
+    }
+    pthread_cleanup_pop(1);
+    return ret;
 }
 
 void set_event_destroy_status(void *evt)

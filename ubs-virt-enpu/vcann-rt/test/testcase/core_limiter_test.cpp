@@ -16,7 +16,10 @@
 #include <sys/file.h>
 #include <unistd.h>
 #include <atomic>
+#include <cerrno>
+#include <future>
 #include <mockcpp/mockcpp.hpp>
+#include <thread>
 
 #include "common.h"
 #include "core_limiter.h"
@@ -26,6 +29,7 @@
 #include "npu_manager.h"
 #include "runtime_stub.h"
 #include "securec.h"
+#include "stream_drain.h"
 #include "vnpu_stats.h"
 
 extern "C" {
@@ -145,6 +149,115 @@ TEST_F(CoreLimiterTest, remove_stream_basic)
     restore_streams(stm);
     remove_stream(NULL, stm);
     EXPECT_EQ(hashmap_contains(stream_map, stm), 0);
+}
+
+TEST_F(CoreLimiterTest, StreamDestroyRetainsTrackingOnDrainFailure)
+{
+    rtStream_t stream = reinterpret_cast<rtStream_t>(0x1010);
+    MOCKER(stream_drain_wait_stream).expects(once()).will(returnValue(false));
+    ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+    add_stream(stream);
+    auto destroy = +[](rtStream_t) -> aclError {
+        ADD_FAILURE() << "Runtime destroy called before drain released the stream";
+        return ACL_RT_SUCCESS;
+    };
+
+    EXPECT_EQ(destroy_tracked_stream(stream, destroy), ACL_ERROR_FAILURE);
+    EXPECT_TRUE(hashmap_contains(stream_map, stream));
+    remove_stream(nullptr, stream);
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
+TEST_F(CoreLimiterTest, StreamDestroyRemovesTrackingOnlyOnSuccess)
+{
+    rtStream_t stream = reinterpret_cast<rtStream_t>(0x1011);
+    ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+    add_stream(stream);
+    auto failedDestroy = +[](rtStream_t) -> aclError {
+        return ACL_ERROR_INVALID_PARAM;
+    };
+    auto successfulDestroy = +[](rtStream_t) -> aclError {
+        return ACL_RT_SUCCESS;
+    };
+
+    EXPECT_EQ(destroy_tracked_stream(stream, failedDestroy), ACL_ERROR_INVALID_PARAM);
+    EXPECT_TRUE(hashmap_contains(stream_map, stream));
+    EXPECT_EQ(destroy_tracked_stream(stream, successfulDestroy), ACL_RT_SUCCESS);
+    EXPECT_FALSE(hashmap_contains(stream_map, stream));
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
+TEST_F(CoreLimiterTest, StreamDestroyDiscardsTrackingAddedWhileWaitingForDrain)
+{
+    rtStream_t stream = reinterpret_cast<rtStream_t>(0x1012);
+    auto waitForDrain = +[](rtStream_t pending) -> bool {
+        restore_streams(pending);
+        return true;
+    };
+    MOCKER(stream_drain_wait_stream).expects(once()).will(invoke(waitForDrain));
+    ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+    int initialStreamCount = g_cache_streams.num_streams;
+    auto destroy = +[](rtStream_t) -> aclError {
+        return ACL_RT_SUCCESS;
+    };
+
+    EXPECT_EQ(destroy_tracked_stream(stream, destroy), ACL_RT_SUCCESS);
+    EXPECT_FALSE(hashmap_contains(stream_map, stream));
+    EXPECT_EQ(g_cache_streams.num_streams, initialStreamCount);
+    remove_stream(nullptr, stream);
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
+TEST_F(CoreLimiterTest, StreamDestroyPreservesCaptureOnReusedHandle)
+{
+    rtStream_t stream = reinterpret_cast<rtStream_t>(0x1013);
+    MOCKER(stream_drain_wait_stream).expects(once()).will(returnValue(true));
+    ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+    add_stream(stream);
+    bool oldCapture = true;
+    set_stream_capture(&oldCapture, stream);
+    pthread_mutex_unlock(&g_sched_mutex);
+
+    static std::promise<void> runtimeReleasesHandle;
+    runtimeReleasesHandle = std::promise<void>();
+    auto released = runtimeReleasesHandle.get_future();
+    std::promise<int> captureAttemptsLock;
+    static std::future<int> attempted;
+    attempted = captureAttemptsLock.get_future();
+    static bool runtimeCalled;
+    runtimeCalled = false;
+
+    std::thread captureThread([&] {
+        released.wait();
+        int rc = pthread_mutex_trylock(&g_sched_mutex);
+        if (rc != 0) {
+            captureAttemptsLock.set_value(rc);
+            ASSERT_EQ(rc, EBUSY);
+            ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+        }
+        add_stream(stream);
+        bool capture = true;
+        set_stream_capture(&capture, stream);
+        pthread_mutex_unlock(&g_sched_mutex);
+        if (rc == 0) {
+            // Without serialization, the capture update can finish before destroy returns.
+            captureAttemptsLock.set_value(rc);
+        }
+    });
+    auto destroy = +[](rtStream_t) -> aclError {
+        runtimeCalled = true;
+        runtimeReleasesHandle.set_value();
+        EXPECT_EQ(attempted.get(), EBUSY);
+        return ACL_RT_SUCCESS;
+    };
+
+    EXPECT_EQ(destroy_tracked_stream(stream, destroy), ACL_RT_SUCCESS);
+    if (!runtimeCalled) {
+        runtimeReleasesHandle.set_value();
+    }
+    captureThread.join();
+    EXPECT_TRUE(stream_is_capturing(stream));
+    remove_stream(nullptr, stream);
 }
 
 // remove_stream on a non-cached stream is a silent no-op.
