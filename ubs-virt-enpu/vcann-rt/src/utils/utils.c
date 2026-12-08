@@ -95,7 +95,7 @@ file_lock file_lock_create(const char *path, int operation)
         return lock;
     }
 
-    lock.fd = open(path, O_CREAT | O_RDONLY, 0);
+    lock.fd = open(path, O_CREAT | O_RDONLY, S_IRUSR | S_IWUSR | S_IRGRP);
     if (lock.fd == -1) {
         LOG_ERROR("file_lock_create: open file failed, path: %s", path);
         return lock;

@@ -15,10 +15,12 @@
 #include <gtest/gtest.h>
 #include <runtime/rt.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <mockcpp/mockcpp.hpp>
+#include <string>
 
 #include "acl/acl.h"
 #include "common.h"
@@ -146,12 +148,47 @@ TEST_F(MemLimiterTest, CreateFileLockBaseDirFailure)
     EXPECT_EQ(create_file_lock_base_dir(), ENPU_FAIL);
 }
 
-// create_file_lock_base_dir treats EEXIST as benign even when mkdir() returns -1.
-TEST_F(MemLimiterTest, CreateFileLockBaseDirRetFailErrnoEexist)
+class MemLimiterLockDirectoryTest : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        // Start at a private relative directory so the workspace's permissions do not affect the test.
+        ASSERT_NE(mkdtemp(parent_), nullptr);
+        dir_ = std::string(parent_) + "/vcann-rt";
+        path_ = dir_ + "/memctl.lock";
+        MOCKER(lock_path).stubs().will(returnValue(path_.c_str()));
+    }
+
+    void TearDown() override
+    {
+        GlobalMockObject::reset();
+        if (!dir_.empty()) {
+            if (rmdir(dir_.c_str()) != 0) {
+                EXPECT_EQ(errno, ENOENT);
+            }
+            EXPECT_EQ(rmdir(parent_), 0);
+        }
+    }
+
+    char parent_[sizeof("lock_dir_XXXXXX")] = "lock_dir_XXXXXX";
+    std::string dir_;
+    std::string path_;
+};
+
+TEST_F(MemLimiterLockDirectoryTest, AcceptsExistingTrustedDirectories)
 {
-    MOCKER(mkdir, int(const char *, mode_t)).stubs().will(returnValue(-1));
-    errno = EEXIST;
+    ASSERT_EQ(mkdir(dir_.c_str(), 0750), 0);
     EXPECT_EQ(create_file_lock_base_dir(), ENPU_SUCCESS);
+}
+
+TEST_F(MemLimiterLockDirectoryTest, RejectsWritableDirectories)
+{
+    ASSERT_EQ(create_file_lock_base_dir(), ENPU_SUCCESS);
+    ASSERT_EQ(chmod(dir_.c_str(), 0770), 0);
+    EXPECT_EQ(create_file_lock_base_dir(), ENPU_FAIL);
+    ASSERT_EQ(chmod(dir_.c_str(), 0750), 0);
+    ASSERT_EQ(chmod(parent_, 0702), 0);
+    EXPECT_EQ(create_file_lock_base_dir(), ENPU_FAIL);
 }
 
 // memory_limiter_init returns ENPU_SUCCESS on mkdir success.
