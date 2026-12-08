@@ -460,8 +460,7 @@ void __enpu_global_init_post(void)
     swap_monitor_thread_t **monitor_thread = swap_monitor_get_thread();
     if (*monitor_thread != NULL) {
         int ret = swap_monitor_thread_start(*monitor_thread);
-        if (ret != ENPU_SUCCESS) {
-            swap_monitor_thread_destroy(*monitor_thread);
+        if (ret != ENPU_SUCCESS && swap_monitor_thread_destroy(*monitor_thread) == ENPU_SUCCESS) {
             *monitor_thread = NULL;
         }
     } else {

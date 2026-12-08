@@ -221,7 +221,6 @@ swap_monitor_thread_t *swap_monitor_thread_create(int vnpu_id, shm_state_t *shm_
     thread->tracker = (memory_tracker_t *)tracker;
     thread->poll_interval_ms = poll_interval_ms;
     atomic_store(&thread->running, false);
-    atomic_store(&thread->stop_requested, false);
 
     return thread;
 }
@@ -229,6 +228,10 @@ swap_monitor_thread_t *swap_monitor_thread_create(int vnpu_id, shm_state_t *shm_
 int swap_monitor_thread_destroy(swap_monitor_thread_t *thread)
 {
     if (thread == NULL) {
+        return ENPU_FAIL;
+    }
+    if (thread->join_pending) {
+        LOG_ERROR("swap_monitor_thread_destroy failed: thread must be joined first");
         return ENPU_FAIL;
     }
 
@@ -242,9 +245,12 @@ int swap_monitor_thread_start(swap_monitor_thread_t *thread)
         LOG_ERROR("swap_monitor_thread_start failed: thread is NULL");
         return ENPU_FAIL;
     }
+    if (thread->join_pending) {
+        LOG_ERROR("swap_monitor_thread_start failed: previous thread must be joined first");
+        return ENPU_FAIL;
+    }
 
     atomic_store(&thread->running, true);
-    atomic_store(&thread->stop_requested, false);
 
     int ret = pthread_create(&thread->thread, NULL, swap_monitor_thread_func, thread);
     if (ret != 0) {
@@ -253,6 +259,7 @@ int swap_monitor_thread_start(swap_monitor_thread_t *thread)
         return ENPU_FAIL;
     }
 
+    thread->join_pending = true;
     return ENPU_SUCCESS;
 }
 
@@ -261,10 +268,18 @@ int swap_monitor_thread_stop(swap_monitor_thread_t *thread)
     if (thread == NULL) {
         return ENPU_FAIL;
     }
+    if (!thread->join_pending) {
+        return ENPU_SUCCESS;
+    }
 
     atomic_store(&thread->running, false);
 
-    pthread_join(thread->thread, NULL);
+    int ret = pthread_join(thread->thread, NULL);
+    if (ret != 0) {
+        LOG_ERROR("swap_monitor_thread_stop failed: pthread_join returned %d", ret);
+        return ENPU_FAIL;
+    }
 
+    thread->join_pending = false;
     return ENPU_SUCCESS;
 }

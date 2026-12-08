@@ -14,6 +14,7 @@
  * memory_tracker map-handle 记录族/拦截接口透传). 通过真实 POSIX shm 文件构造共享状态,
  * 不依赖独立单测的 mock 桩体系. 本套件须位于 VNPU_TESTCASE_FILES 末尾: 其会重置
  * g_shm_state_init/post_init_flag 并改写内存配额, 避免影响先前的用例. */
+#include <errno.h>
 #include <fcntl.h>
 #include <gtest/gtest.h>
 #include <pthread.h>
@@ -692,8 +693,53 @@ TEST_F(SwapModuleTest, MonitorCreateInvalidParams)
     EXPECT_EQ(swap_monitor_thread_start(monitor), ENPU_SUCCESS);
     usleep(50000);
     EXPECT_EQ(swap_monitor_thread_stop(monitor), ENPU_SUCCESS);
+    EXPECT_EQ(swap_monitor_thread_stop(monitor), ENPU_SUCCESS);
     EXPECT_EQ(swap_monitor_thread_destroy(monitor), ENPU_SUCCESS);
 
+    EXPECT_EQ(swap_executor_destroy(executor), ENPU_SUCCESS);
+    EXPECT_EQ(memory_tracker_destroy(tracker), ENPU_SUCCESS);
+}
+
+TEST_F(SwapModuleTest, MonitorStopAfterFailedStartDoesNotJoin)
+{
+    swap_executor_t *executor = swap_executor_create((void *)0x7000);
+    ASSERT_NE(executor, nullptr);
+    memory_tracker_t *tracker = memory_tracker_create(8);
+    ASSERT_NE(tracker, nullptr);
+    swap_monitor_thread_t *monitor = swap_monitor_thread_create(kVnpuId, attached_, executor, tracker, 1);
+    ASSERT_NE(monitor, nullptr);
+
+    MOCKER(pthread_create).stubs().will(returnValue(EAGAIN));
+    MOCKER(pthread_join).expects(never());
+    EXPECT_EQ(swap_monitor_thread_stop(monitor), ENPU_SUCCESS);
+    EXPECT_EQ(swap_monitor_thread_start(monitor), ENPU_FAIL);
+    EXPECT_EQ(swap_monitor_thread_stop(monitor), ENPU_SUCCESS);
+    EXPECT_EQ(swap_monitor_thread_destroy(monitor), ENPU_SUCCESS);
+
+    EXPECT_EQ(swap_executor_destroy(executor), ENPU_SUCCESS);
+    EXPECT_EQ(memory_tracker_destroy(tracker), ENPU_SUCCESS);
+}
+
+TEST_F(SwapModuleTest, MonitorJoinFailurePreventsDestroy)
+{
+    swap_executor_t *executor = swap_executor_create((void *)0x7000);
+    ASSERT_NE(executor, nullptr);
+    memory_tracker_t *tracker = memory_tracker_create(8);
+    ASSERT_NE(tracker, nullptr);
+    swap_monitor_thread_t *monitor = swap_monitor_thread_create(kVnpuId, attached_, executor, tracker, 1);
+    ASSERT_NE(monitor, nullptr);
+    ASSERT_EQ(swap_monitor_thread_start(monitor), ENPU_SUCCESS);
+    ASSERT_EQ(swap_monitor_thread_destroy(monitor), ENPU_FAIL);
+
+    MOCKER(pthread_join).expects(once()).will(returnValue(EINVAL));
+    ASSERT_EQ(swap_monitor_thread_stop(monitor), ENPU_FAIL);
+    ASSERT_EQ(swap_monitor_thread_destroy(monitor), ENPU_FAIL);
+    EXPECT_EQ(swap_monitor_thread_start(monitor), ENPU_FAIL);
+    GlobalMockObject::verify();
+    GlobalMockObject::reset();
+
+    ASSERT_EQ(swap_monitor_thread_stop(monitor), ENPU_SUCCESS);
+    EXPECT_EQ(swap_monitor_thread_destroy(monitor), ENPU_SUCCESS);
     EXPECT_EQ(swap_executor_destroy(executor), ENPU_SUCCESS);
     EXPECT_EQ(memory_tracker_destroy(tracker), ENPU_SUCCESS);
 }
@@ -1258,4 +1304,40 @@ TEST_F(SwapModuleTest, SwapHookGlobalDestroy)
     rt_library_entry[HOOK_rtFree].func_ptr = saved;
     /* 再次销毁不崩溃 */
     swap_hook_global_destroy();
+}
+
+TEST_F(SwapModuleTest, GlobalDestroyRetainsResourcesUntilMonitorStops)
+{
+    swap_hook_global_destroy();
+    ASSERT_EQ(register_to_shm_state(attached_, kVnpuId), ENPU_SUCCESS);
+    const int slot = get_registry_slot();
+    ASSERT_GE(slot, 0);
+    ASSERT_EQ(swap_hook_global_init(kVnpuId), ENPU_SUCCESS);
+    swap_monitor_thread_t **monitorSlot = swap_monitor_get_thread();
+    swap_monitor_thread_t *monitor = *monitorSlot;
+    swap_hook_t *hook = swap_hook_get_global();
+    ASSERT_NE(monitor, nullptr);
+    ASSERT_NE(hook, nullptr);
+    ASSERT_EQ(swap_hook_reload_pool(), SWAP_POOL_READY);
+    process_entry_t *entry = &attached_->entries[kVnpuId].processes[slot];
+
+    // The monitor stop and join failure path is tested separately. Inject that failure at the caller boundary.
+    MOCKER(swap_monitor_thread_stop).expects(once()).with(eq(monitor)).will(returnValue(ENPU_FAIL));
+    swap_hook_global_destroy();
+
+    EXPECT_EQ(*monitorSlot, monitor);
+    EXPECT_EQ(swap_hook_get_global(), hook);
+    EXPECT_EQ(swap_hook_reload_pool(), SWAP_POOL_READY);
+    EXPECT_EQ(get_registry_slot(), slot);
+    EXPECT_TRUE(entry->active.load());
+
+    GlobalMockObject::verify();
+    GlobalMockObject::reset();
+
+    swap_hook_global_destroy();
+    EXPECT_EQ(*monitorSlot, nullptr);
+    EXPECT_EQ(swap_hook_get_global(), nullptr);
+    EXPECT_EQ(swap_hook_reload_pool(), SWAP_POOL_DISABLED);
+    EXPECT_EQ(get_registry_slot(), -1);
+    EXPECT_FALSE(entry->active.load());
 }
