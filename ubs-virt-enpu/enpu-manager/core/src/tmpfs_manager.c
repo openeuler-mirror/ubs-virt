@@ -45,18 +45,29 @@ int tmpfs_adjust_size(const char *path, uint64_t required_size)
     }
 
     uint64_t current_size = 0;
-    int ret = tmpfs_check_size(path, &current_size, NULL);
+    uint64_t free_size = 0;
+    int ret = tmpfs_check_size(path, &current_size, &free_size);
     if (ret != ENPU_SUCCESS) {
         return ret;
     }
 
-    uint64_t target_size = required_size * (100 + TMPFS_MARGIN_PERCENT) / 100;
-
-    if (current_size >= target_size) {
-        LOG_INFO("tmpfs size sufficient: current=%lu, required=%lu (with %d%% margin)", current_size, target_size,
-                 TMPFS_MARGIN_PERCENT);
+    uint64_t margin = (required_size / 100) * TMPFS_MARGIN_PERCENT + (required_size % 100) * TMPFS_MARGIN_PERCENT / 100;
+    if (required_size > UINT64_MAX - margin) {
+        LOG_ERROR("tmpfs required size with margin overflows");
+        return ENPU_INVALID_PARAM;
+    }
+    uint64_t target_free = required_size + margin;
+    if (free_size >= target_free) {
+        LOG_INFO("tmpfs available space sufficient: free=%lu, target=%lu", free_size, target_free);
         return ENPU_SUCCESS;
     }
+
+    uint64_t deficit = target_free - free_size;
+    if (current_size > UINT64_MAX - deficit) {
+        LOG_ERROR("tmpfs mount size overflows");
+        return ENPU_INVALID_PARAM;
+    }
+    uint64_t target_size = current_size + deficit;
 
     /* 内核 memparse 不识别小数，带小数的 "%.2fG"（如 "size=2.10G"）会让 remount 以 EINVAL 失败；
      * 这里直接按字节数下发，memparse 对纯数字按字节解析 */
@@ -74,49 +85,28 @@ int tmpfs_adjust_size(const char *path, uint64_t required_size)
         return ENPU_FAIL;
     }
 
-    uint64_t new_size = 0;
-    ret = tmpfs_check_size(path, &new_size, NULL);
+    ret = tmpfs_check_size(path, NULL, &free_size);
     if (ret != ENPU_SUCCESS) {
-        LOG_ERROR("failed to verify new tmpfs size after adjustment");
+        LOG_ERROR("failed to verify tmpfs available space after adjustment");
         return ENPU_FAIL;
     }
 
-    if (new_size < target_size) {
-        LOG_ERROR("tmpfs adjustment did not reach target: new=%lu, target=%lu", new_size, target_size);
+    if (free_size < target_free) {
+        LOG_ERROR("tmpfs adjustment did not reach available space target: free=%lu, target=%lu", free_size,
+                  target_free);
         return ENPU_FAIL;
     }
 
-    LOG_INFO("tmpfs adjusted successfully: new_size=%lu", new_size);
+    LOG_INFO("tmpfs adjusted successfully: free=%lu", free_size);
     return ENPU_SUCCESS;
 }
 
 int tmpfs_verify_sufficient(const char *path, uint64_t required_size)
 {
-    if (path == NULL) {
-        path = TMPFS_DEFAULT_PATH;
-    }
-
     if (required_size == 0) {
         LOG_INFO("required_size=0, skip tmpfs verification");
         return ENPU_SUCCESS;
     }
-
-    uint64_t current_size = 0;
-    uint64_t free_size = 0;
-    int ret = tmpfs_check_size(path, &current_size, &free_size);
-    if (ret != ENPU_SUCCESS) {
-        return ret;
-    }
-
-    uint64_t target_size = required_size * (100 + TMPFS_MARGIN_PERCENT) / 100;
-
-    if (current_size >= target_size) {
-        LOG_INFO("tmpfs sufficient: current=%lu, target=%lu (required=%lu + %d%% margin)", current_size, target_size,
-                 required_size, TMPFS_MARGIN_PERCENT);
-        return ENPU_SUCCESS;
-    }
-
-    LOG_INFO("tmpfs insufficient: current=%lu, target=%lu, attempting adjustment", current_size, target_size);
 
     return tmpfs_adjust_size(path, required_size);
 }
