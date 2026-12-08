@@ -31,6 +31,7 @@ from ub_device_manager.constants import (
 from ub_device_manager.exceptions import InvalidUnbindDeviceRequest
 from ub_device_manager.domain.npu.npu_tasks import (
     BindNpuDeviceTask,
+    ConfigureNpuNicTask,
     QueryNpuTask,
     UnbindNpuDeviceTask,
 )
@@ -61,6 +62,7 @@ async def bind_npu_device(body: BindNpuDeviceRequest) -> BindNpuDeviceResult:
         AsyncTaskChain()
         .with_context({BIND_REQUEST_CONTEXT_KEY: body})
         .apply_async_task(BindNpuDeviceTask)
+        .apply_async_task(ConfigureNpuNicTask)
     )
     return (await chain.run_chain()).get(BIND_RESULT_CONTEXT_KEY)
 

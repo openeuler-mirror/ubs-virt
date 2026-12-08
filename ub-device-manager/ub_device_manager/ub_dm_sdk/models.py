@@ -22,6 +22,8 @@ class CreateVmRequest(BaseModel):
     xml_path: Optional[str] = None
     upi: str
     need_nic: bool = False
+    mac_list: Optional[list[str]] = Field(None, min_length=1)
+    svlan: Optional[int] = Field(None, ge=1, le=4094)
     npu_ids: Optional[list[str]] = None
     npu_count: Optional[int] = Field(None, ge=0)
     affinity_policy: Optional[Literal['required', 'socket', 'preferred']] = None
@@ -32,6 +34,8 @@ class BindNpuDeviceRequest(BaseModel):
     ids: Optional[list[str]] = None
     count: Optional[int] = Field(None, ge=1)
     need_nic: bool = False
+    mac_list: Optional[list[str]] = Field(None, min_length=1)
+    svlan: Optional[int] = Field(None, ge=1, le=4094)
 
 
 class UnbindNpuDeviceRequest(BaseModel):

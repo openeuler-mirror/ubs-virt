@@ -21,7 +21,7 @@ struct swap_monitor_thread {
     uint64_t poll_interval_ms;
     pthread_t thread;
     atomic_bool running;
-    atomic_bool stop_requested;
+    bool join_pending;
 };
 
 typedef struct swap_monitor_thread swap_monitor_thread_t;
@@ -32,6 +32,7 @@ extern "C" {
 
 swap_monitor_thread_t *swap_monitor_thread_create(int vnpu_id, shm_state_t *shm_state, void *executor, void *tracker,
                                                   uint64_t poll_interval_ms);
+/* The owner serializes lifecycle calls. Destroy requires a successful stop if start succeeded. */
 int swap_monitor_thread_destroy(swap_monitor_thread_t *thread);
 swap_monitor_thread_t **swap_monitor_get_thread(void);
 int swap_monitor_thread_start(swap_monitor_thread_t *thread);

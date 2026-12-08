@@ -78,7 +78,7 @@ typedef rtError_t (*rtsGetResInCurrentThread_fn)(int32_t type, uint32_t *value);
 
 /* Function registration (used to build stubFunc → type mapping) */
 
-/* Real function pointers, resolved by load_real_functions() */
+/* Real function pointers, resolved by load_rt_libraries() */
 extern rtSetDevice_fn real_rtSetDevice;
 extern rtGetDeviceInfo_fn real_rtGetDeviceInfo;
 extern rtGetAiCoreCount_fn real_rtGetAiCoreCount;
@@ -100,11 +100,8 @@ extern rtsLaunchKernelWithHostArgs_fn real_rtsLaunchKernelWithHostArgs;
 extern rtLaunchKernelWithArgsArray_fn real_rtLaunchKernelWithArgsArray;
 extern rtsGetResInCurrentThread_fn real_rtsGetResInCurrentThread;
 
-/* Populate the common hook table (rt_library_entry[]) with real function pointers */
+/* Resolve all runtime symbols once per process, including the common hook table */
 void load_rt_libraries(void);
-
-/* Resolve all real_* function pointers via dlsym */
-void load_real_functions(void);
 
 #if defined(__cplusplus)
 }

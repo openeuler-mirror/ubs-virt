@@ -83,7 +83,7 @@ class TestProductType:
 
 class TestConfigureNics:
     @pytest.mark.parametrize("option, value", [
-        ("-m", "02:fb:c0:da:88:b3"), ("-c", None),
+        ("-m", "02:fb:c0:da:88:b3"), ("-s", "1"), ("-c", None),
     ])
     @patch.object(npu_client_module.subprocess, "run")
     def test_nic_command_uses_noninteractive_sudo(self, mock_run, option, value):
@@ -100,6 +100,7 @@ class TestConfigureNics:
 
     @pytest.mark.parametrize("option, value, expected_message", [
         ("-m", "02:fb:c0:da:88:b3", "VF MAC configuration command succeeded"),
+        ("-s", "1", "VF SVLAN configuration command succeeded"),
         ("-c", None, "VF MAC/SVLAN clear command succeeded"),
     ])
     @patch.object(npu_client_module.logger, "info")
@@ -115,7 +116,7 @@ class TestConfigureNics:
         log_args = mock_log.call_args.args
         assert expected_message in log_args[0]
         assert log_args[1:3] == ("eth0", "32")
-        if option == "-m":
+        if option in ("-m", "-s"):
             assert log_args[3] == value
         assert log_args[-3:] == (0, "will take effect after reloading the driver", "")
 
@@ -133,8 +134,11 @@ class TestConfigureNics:
         ("eth0;id", "32", "-m", "02:fb:c0:da:88:b3"),
         ("eth0", "32;id", "-m", "02:fb:c0:da:88:b3"),
         ("eth0", "32", "-m", "ff:fb:c0:da:88:b3"),
+        ("eth0", "32", "-m", "00:00:00:00:00:00"),
+        ("eth0", "32", "-m", "02:fb:c0:da:88"),
         ("eth0", "32", "-s", "0"),
-        ("eth0", "32", "-s", "1"),
+        ("eth0", "32", "-s", "4095"),
+        ("eth0", "32", "-s", "abc"),
         ("eth0", "32", "-c", "0"),
         ("eth0", "32", "-x", "1"),
     ])
@@ -147,12 +151,84 @@ class TestConfigureNics:
 
     @patch.object(NpuClient, "_run_nic_command")
     @patch.object(NpuClient, "_find_interface", return_value="eth0")
-    async def test_sets_mac_without_svlan(self, mock_find, mock_run):
-        configured = await NpuClient.configure_nics([("pfe-guid", "7")])
+    async def test_sets_mac_then_svlan_for_each_pair(self, mock_find, mock_run):
+        configured = await NpuClient.configure_nics([("pfe-guid", "7")], ["02:fb:c0:da:88:b3"])
 
         assert configured == [("eth0", "7")]
-        mock_run.assert_called_once()
-        assert mock_run.call_args.args[:3] == ("eth0", "7", "-m")
+        assert [call.args for call in mock_run.call_args_list] == [
+            ("eth0", "7", "-m", "02:fb:c0:da:88:b3"), ("eth0", "7", "-s", "1"),
+        ]
+
+    @patch.object(NpuClient, "_run_nic_command")
+    @patch.object(NpuClient, "_find_interface", side_effect=["eth0", "eth1"])
+    async def test_matches_mac_list_to_pairs_by_order(self, mock_find, mock_run):
+        await NpuClient.configure_nics(
+            [("pfe-1", "7"), ("pfe-2", "8")],
+            ["02:00:00:00:00:01", "02:00:00:00:00:02"],
+        )
+
+        assert [call.args for call in mock_run.call_args_list] == [
+            ("eth0", "7", "-m", "02:00:00:00:00:01"),
+            ("eth0", "7", "-s", "1"),
+            ("eth1", "8", "-m", "02:00:00:00:00:02"),
+            ("eth1", "8", "-s", "1"),
+        ]
+
+    @pytest.mark.parametrize("mac_list, match", [
+        ([], "MAC address list must not be empty"),
+        (["02:00:00:00:00:01"], "does not match NIC pair count"),
+        (["02:00:00:00:00:01", "02:00:00:00:00:01"], "must be unique"),
+        (["ff:00:00:00:00:01", "02:00:00:00:00:02"], "must be unicast"),
+    ])
+    @patch.object(NpuClient, "_run_nic_command")
+    async def test_rejects_invalid_mac_lists_before_configuration(self, mock_run, mac_list, match):
+        with pytest.raises(ValueError, match=match):
+            await NpuClient.configure_nics([("pfe-1", "7"), ("pfe-2", "8")], mac_list)
+
+        mock_run.assert_not_called()
+
+    @patch.object(NpuClient, "_run_nic_command")
+    @patch.object(NpuClient, "_find_interface", side_effect=["eth0", "eth1"])
+    async def test_generates_random_local_mac_per_pair_when_omitted(self, mock_find, mock_run):
+        await NpuClient.configure_nics([("pfe-1", "7"), ("pfe-2", "8")])
+
+        macs = [call.args[3] for call in mock_run.call_args_list if call.args[2] == "-m"]
+        assert len(macs) == 2
+        assert len(set(macs)) == 2
+        for mac in macs:
+            assert mac.startswith("02:")
+            assert npu_client_module.SAFE_MAC_ADDRESS.fullmatch(mac)
+
+    @patch.object(NpuClient, "_run_nic_command")
+    @patch.object(NpuClient, "_find_interface", return_value="eth0")
+    async def test_uses_requested_svlan(self, mock_find, mock_run):
+        await NpuClient.configure_nics([("pfe-guid", "7")], ["02:fb:c0:da:88:b3"], svlan=300)
+
+        assert [call.args for call in mock_run.call_args_list] == [
+            ("eth0", "7", "-m", "02:fb:c0:da:88:b3"), ("eth0", "7", "-s", "300"),
+        ]
+
+    @pytest.mark.parametrize("svlan", [0, 4095])
+    @patch.object(NpuClient, "_run_nic_command")
+    async def test_rejects_svlan_out_of_range(self, mock_run, svlan):
+        with pytest.raises(ValueError, match="SVLAN must be in range"):
+            await NpuClient.configure_nics(
+                [("pfe-guid", "7")], ["02:fb:c0:da:88:b3"], svlan=svlan)
+
+        mock_run.assert_not_called()
+
+    @patch.object(NpuClient, "_run_nic_command")
+    @patch.object(NpuClient, "_find_interface", return_value="eth0")
+    async def test_clears_vf_when_svlan_fails_after_mac(self, mock_find, mock_run):
+        def run(interface, function_id, option, value=None):
+            if option == "-s":
+                raise RuntimeError("set SVLAN failed")
+
+        mock_run.side_effect = run
+        with pytest.raises(RuntimeError, match="set SVLAN failed"):
+            await NpuClient.configure_nics([("pfe-guid", "7")], ["02:fb:c0:da:88:b3"])
+
+        assert mock_run.call_args_list[-1].args == ("eth0", "7", "-c")
 
     @patch.object(NpuClient, "_run_nic_command")
     @patch.object(NpuClient, "_find_interface", return_value="eth0")
@@ -165,7 +241,10 @@ class TestConfigureNics:
 
         mock_run.side_effect = run
         with pytest.raises(RuntimeError, match="set MAC failed"):
-            await NpuClient.configure_nics([("pfe-1", "7"), ("pfe-2", "8")])
+            await NpuClient.configure_nics(
+                [("pfe-1", "7"), ("pfe-2", "8")],
+                ["02:00:00:00:00:01", "02:00:00:00:00:02"],
+            )
 
         assert mock_run.call_args_list[-1].args == ("eth0", "7", "-c")
 
@@ -192,7 +271,7 @@ class TestConfigureNics:
                 patch.object(npu_client_module.logger, "error") as mock_log:
             mock_log.side_effect = lambda *args: events.append("log")
             with pytest.raises(subprocess.CalledProcessError):
-                await NpuClient.configure_nics([("pfe-guid", "7")])
+                await NpuClient.configure_nics([("pfe-guid", "7")], ["02:fb:c0:da:88:b3"])
 
         assert events == ["log", "rollback"]
         log_args = mock_log.call_args.args

@@ -40,9 +40,17 @@ from ub_device_manager.domain.vm.vm_tasks import (
 )
 from ub_device_manager.domain.vm.vm_xml_builder import VmXmlBuilder
 from ub_device_manager.domain.vm.vm_smbios import SmbiosType131, VmSmbios
-from ub_device_manager.exceptions import H2NCheckFailed, InvalidCreateVmRequest, VmXmlBuildFailed, VmXmlTooLarge
+from ub_device_manager.exceptions import (
+    H2NCheckFailed,
+    InvalidCreateVmRequest,
+    NicConfigurationFailed,
+    VmXmlBuildFailed,
+    VmXmlTooLarge,
+)
 
 VALID_XML = "<domain><devices/></domain>"
+MAC_1 = "02:00:00:00:00:01"
+MAC_2 = "02:00:00:00:00:02"
 
 
 def make_request(**overrides):
@@ -118,6 +126,92 @@ class TestPrepareVmXmlTaskValidation:
 
         with pytest.raises(InvalidCreateVmRequest, match="xml_text is empty"):
             await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+    async def test_need_nic_requires_npu_request(self):
+        request = make_request(need_nic=True, mac_list=[MAC_1])
+
+        with pytest.raises(InvalidCreateVmRequest, match="need_nic requires npu_ids or npu_count"):
+            await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+    @pytest.mark.parametrize("overrides", [
+        {"npu_count": 2},
+        {"npu_ids": ["1-1", "1-2"]},
+    ])
+    async def test_generates_mac_list_when_omitted(self, overrides):
+        request = make_request(need_nic=True, **overrides)
+
+        context = await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+        assert len(request.mac_list) == 2
+        assert len(set(request.mac_list)) == 2
+        for mac in request.mac_list:
+            assert mac.startswith("02:")
+        assert context.get(BIND_REQUEST_CONTEXT_KEY).mac_list == request.mac_list
+
+    async def test_rejects_explicitly_empty_mac_list(self):
+        # An empty list is rejected by the request model; bypass it to keep the task-level guard covered.
+        request = CreateVmRequest.model_construct(
+            upi="0x1", xml_text=VALID_XML, need_nic=True, npu_count=1, mac_list=[])
+
+        with pytest.raises(InvalidCreateVmRequest, match="mac_list must not be empty"):
+            await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+    @pytest.mark.parametrize("overrides", [
+        {"npu_count": 2, "mac_list": [MAC_1]},
+        {"npu_ids": ["1-1"], "mac_list": [MAC_1, MAC_2]},
+    ])
+    async def test_mac_list_count_must_match_npu_count(self, overrides):
+        request = make_request(need_nic=True, **overrides)
+
+        with pytest.raises(InvalidCreateVmRequest, match="one MAC address per NPU"):
+            await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+    @pytest.mark.parametrize("mac_list", [
+        [MAC_1, MAC_1.upper()],
+        [MAC_1, "ff:00:00:00:00:02"],
+        [MAC_1, "00:00:00:00:00:00"],
+        [MAC_1, "02:00:00:00:00"],
+    ])
+    async def test_mac_list_must_be_unique_and_valid(self, mac_list):
+        request = make_request(need_nic=True, npu_count=2, mac_list=mac_list)
+
+        with pytest.raises(InvalidCreateVmRequest):
+            await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+    async def test_mac_list_requires_need_nic(self):
+        request = make_request(npu_count=1, mac_list=[MAC_1])
+
+        with pytest.raises(InvalidCreateVmRequest, match="mac_list requires need_nic"):
+            await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+    async def test_svlan_requires_need_nic(self):
+        request = make_request(npu_count=1, svlan=100)
+
+        with pytest.raises(InvalidCreateVmRequest, match="svlan requires need_nic"):
+            await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+    @pytest.mark.parametrize("svlan", [0, 4095])
+    async def test_svlan_must_be_in_range(self, svlan):
+        # Out-of-range SVLAN is rejected by the request model; bypass it to keep the task-level guard covered.
+        request = CreateVmRequest.model_construct(
+            upi="0x1", xml_text=VALID_XML, need_nic=True, npu_count=1, svlan=svlan)
+
+        with pytest.raises(InvalidCreateVmRequest, match="SVLAN must be in range"):
+            await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+    async def test_accepts_svlan_for_need_nic(self):
+        request = make_request(need_nic=True, npu_count=1, mac_list=[MAC_1], svlan=300)
+
+        context = await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+        assert context.get(BIND_REQUEST_CONTEXT_KEY).svlan == 300
+
+    async def test_accepts_mac_list_for_need_nic(self):
+        request = make_request(need_nic=True, npu_count=2, mac_list=[MAC_1, MAC_2])
+
+        context = await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
+
+        assert context.get(BIND_REQUEST_CONTEXT_KEY).need_nic is True
 
 
 class TestPrepareVmXmlTaskExecute:
@@ -216,9 +310,11 @@ class TestBuildAndStartVmTask:
                 H2N_NIC_PAIRS_CONTEXT_KEY: [("pfe-guid", "7")],
                 H2N_REQUIRED_CONTEXT_KEY: True,
                 VM_SMBIOS_CONTEXT_KEY: SmbiosType131(0, 1, 2, 1, 3, 4),
+                CREATE_VM_REQUEST_CONTEXT_KEY: make_request(need_nic=True, npu_count=1, mac_list=[MAC_1]),
             })
 
         mock_wait.assert_awaited_once_with(["pfe-guid"])
+        mock_configure.assert_awaited_once_with([("pfe-guid", "7")], [MAC_1], svlan=None)
         mock_define.assert_awaited_once()
         mock_clear.assert_awaited_once_with([("eth0", "7")])
         mock_free.assert_awaited_once()
@@ -229,7 +325,7 @@ class TestBuildAndStartVmTask:
     async def test_h2n_runs_before_nic_configuration_and_start(self, mock_define, mock_wait, mock_configure):
         events = []
         mock_wait.side_effect = lambda guids: events.append("h2n")
-        mock_configure.side_effect = lambda pairs: events.append("configure") or [("eth0", "7")]
+        mock_configure.side_effect = lambda pairs, macs, svlan=None: events.append("configure") or [("eth0", "7")]
         mock_define.side_effect = lambda xml: events.append("start")
 
         await run_task(BuildAndStartVmTask(), {
@@ -238,9 +334,66 @@ class TestBuildAndStartVmTask:
             H2N_NIC_PAIRS_CONTEXT_KEY: [("pfe-guid", "7")],
             H2N_REQUIRED_CONTEXT_KEY: True,
             VM_SMBIOS_CONTEXT_KEY: SmbiosType131(0, 1, 2, 1, 3, 4),
+            CREATE_VM_REQUEST_CONTEXT_KEY: make_request(need_nic=True, npu_count=1, mac_list=[MAC_1]),
         })
 
         assert events == ["h2n", "configure", "start"]
+        assert mock_configure.call_args.args == ([("pfe-guid", "7")], [MAC_1])
+
+    @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock, return_value=[("eth0", "7")])
+    @patch.object(VMClient, "define_and_start", new_callable=AsyncMock)
+    async def test_passes_requested_svlan_to_nic_configuration(self, mock_define, mock_configure):
+        await run_task(BuildAndStartVmTask(), {
+            VM_XML_CONTEXT_KEY: "<domain><os><type>hvm</type></os><devices/></domain>",
+            BIND_RESULT_CONTEXT_KEY: make_bind_result(),
+            H2N_NIC_PAIRS_CONTEXT_KEY: [("pfe-guid", "7")],
+            VM_SMBIOS_CONTEXT_KEY: SmbiosType131(0, 1, 2, 1, 3, 4),
+            CREATE_VM_REQUEST_CONTEXT_KEY: make_request(need_nic=True, npu_count=1,
+                                                        mac_list=[MAC_1], svlan=300),
+        })
+
+        assert mock_configure.call_args.kwargs["svlan"] == 300
+        mock_define.assert_awaited_once()
+
+    @patch.object(NpuClient, "free_devices", new_callable=AsyncMock)
+    @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock, return_value=[("eth0", "7")])
+    @patch("ub_device_manager.domain.vm.vm_tasks.wait_h2n_healthy", new_callable=AsyncMock)
+    @patch.object(VMClient, "define_and_start", new_callable=AsyncMock)
+    async def test_missing_mac_list_rolls_back_before_nic_configuration(
+            self, mock_define, mock_wait, mock_configure, mock_free):
+        with pytest.raises(InvalidCreateVmRequest, match="one MAC address per NIC VFE"):
+            await run_task(BuildAndStartVmTask(), {
+                VM_XML_CONTEXT_KEY: VALID_XML,
+                BIND_RESULT_CONTEXT_KEY: make_bind_result(),
+                H2N_NIC_PAIRS_CONTEXT_KEY: [("pfe-guid", "7")],
+                VM_SMBIOS_CONTEXT_KEY: SmbiosType131(0, 1, 2, 1, 3, 4),
+                CREATE_VM_REQUEST_CONTEXT_KEY: make_request(need_nic=True, npu_count=1),
+            })
+
+        mock_configure.assert_not_awaited()
+        mock_define.assert_not_awaited()
+        mock_free.assert_awaited_once()
+
+    @patch.object(NpuClient, "free_devices", new_callable=AsyncMock)
+    @patch.object(NpuClient, "clear_nic_configs", new_callable=AsyncMock)
+    @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock,
+                  side_effect=ValueError("mac_list is required when need_nic is true"))
+    @patch("ub_device_manager.domain.vm.vm_tasks.wait_h2n_healthy", new_callable=AsyncMock)
+    @patch.object(VMClient, "define_and_start", new_callable=AsyncMock)
+    async def test_nic_configuration_failure_is_wrapped_and_rolls_back(
+            self, mock_define, mock_wait, mock_configure, mock_clear, mock_free):
+        with pytest.raises(NicConfigurationFailed, match="mac_list is required"):
+            await run_task(BuildAndStartVmTask(), {
+                VM_XML_CONTEXT_KEY: VALID_XML,
+                BIND_RESULT_CONTEXT_KEY: make_bind_result(),
+                H2N_NIC_PAIRS_CONTEXT_KEY: [("pfe-guid", "7")],
+                VM_SMBIOS_CONTEXT_KEY: SmbiosType131(0, 1, 2, 1, 3, 4),
+                CREATE_VM_REQUEST_CONTEXT_KEY: make_request(need_nic=True, npu_count=1, mac_list=[MAC_1]),
+            })
+
+        mock_define.assert_not_awaited()
+        mock_clear.assert_not_awaited()
+        mock_free.assert_awaited_once()
 
     @patch.object(NpuClient, "free_devices", new_callable=AsyncMock)
     @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock)

@@ -14,9 +14,13 @@
 #include <acl/acl.h>
 #include <gtest/gtest.h>
 #include <runtime/rt.h>
+#include <stdlib.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <mockcpp/mockcpp.hpp>
+#include <string>
 #include "log.h"
 #include "mem_limiter.h"
 #include "npu_manager.h"
@@ -114,4 +118,26 @@ TEST_F(UtilsTest, FileLockDestroyUnlockFails)
     MOCKER(flock, int(int, int)).stubs().will(returnValue(-1));
     file_lock_destroy(&lock);
     EXPECT_EQ(lock.fd, -1);
+}
+
+TEST_F(UtilsTest, FileLockCreatesReadableFileAndCanReopen)
+{
+    char dir[] = "../__build/file_lock_XXXXXX";
+    ASSERT_NE(mkdtemp(dir), nullptr);
+    const std::string path = std::string(dir) + "/memctl.lock";
+
+    mode_t oldMask = umask(0027);
+    file_lock lock = file_lock_create(path.c_str(), LOCK_EX);
+    umask(oldMask);
+    EXPECT_TRUE(file_lock_isvalid(&lock));
+    file_lock_destroy(&lock);
+
+    struct stat st = {};
+    EXPECT_EQ(stat(path.c_str(), &st), 0);
+    EXPECT_EQ(st.st_mode & 0777, 0640U);
+    lock = file_lock_create(path.c_str(), LOCK_EX);
+    EXPECT_TRUE(file_lock_isvalid(&lock));
+    file_lock_destroy(&lock);
+    EXPECT_EQ(unlink(path.c_str()), 0);
+    EXPECT_EQ(rmdir(dir), 0);
 }

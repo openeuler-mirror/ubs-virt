@@ -528,6 +528,12 @@ int tlsf_malloc(tlsf_pool_t *pool, uint64_t size, const char *pod_uid, int vnpu_
         return ENPU_FAIL;
     }
 
+    size_t pod_uid_len = strnlen(pod_uid, MAX_UUID_LEN);
+    if (pod_uid_len == MAX_UUID_LEN) {
+        LOG_ERROR("[TLSF] malloc failed: pod_uid has no terminator within %d bytes", MAX_UUID_LEN);
+        return ENPU_INVALID_PARAM;
+    }
+
     uint64_t adjust_size = SWAP_ALLOC_ALIGN_UP(size);
 
     if (adjust_size < TLSF_BLOCK_SIZE_MIN) {
@@ -553,11 +559,7 @@ int tlsf_malloc(tlsf_pool_t *pool, uint64_t size, const char *pod_uid, int vnpu_
     }
 
     block->is_free = 0;
-    if (snprintf_s(block->pod_uid, MAX_UUID_LEN, MAX_UUID_LEN - 1, "%s", pod_uid) < 0) {
-        pthread_mutex_unlock(&pool->lock);
-        LOG_ERROR("[TLSF] malloc failed: format pod_uid error, offset=%lu", block->payload_offset);
-        return ENPU_FAIL;
-    }
+    memcpy(block->pod_uid, pod_uid, pod_uid_len + 1);
     block->vnpu_id = vnpu_id;
 
     *offset = block->payload_offset;
@@ -660,6 +662,14 @@ int tlsf_recover(tlsf_pool_t *pool, allocation_t *allocs, int count)
         return ENPU_SUCCESS;
     }
 
+    for (int i = 0; i < count; i++) {
+        const allocation_t *alloc = &allocs[i];
+        if (alloc->swapped && alloc->swap_size != 0 && memchr(alloc->pod_uid, '\0', sizeof(alloc->pod_uid)) == NULL) {
+            LOG_ERROR("[TLSF] recover failed: unterminated pod_uid at allocation index %d", i);
+            return ENPU_INVALID_PARAM;
+        }
+    }
+
     pthread_mutex_lock(&pool->lock);
 
     for (int i = 0; i < count; i++) {
@@ -697,11 +707,7 @@ int tlsf_recover(tlsf_pool_t *pool, allocation_t *allocs, int count)
          * 保留原尺寸后 block_size 不再等于 adjust_size，因此下面的记账必须跟着用 block_size
          * （与 tlsf_malloc 的记账口径一致），否则 tlsf_free 按 block->block_size 扣减会对不上 */
         free_block->is_free = 0;
-        if (snprintf_s(free_block->pod_uid, MAX_UUID_LEN, MAX_UUID_LEN - 1, "%s", alloc->pod_uid) < 0) {
-            pthread_mutex_unlock(&pool->lock);
-            LOG_ERROR("[TLSF] recover failed: format pod_uid error, offset=%lu", alloc->swap_offset);
-            return ENPU_FAIL;
-        }
+        memcpy(free_block->pod_uid, alloc->pod_uid, strlen(alloc->pod_uid) + 1);
         free_block->vnpu_id = alloc->vnpu_id;
 
         atomic_fetch_add(&pool->used_size, free_block->block_size);

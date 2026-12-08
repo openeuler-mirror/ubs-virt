@@ -101,6 +101,9 @@ bind_npu_device(
     count=None,
     need_nic=False,
     client=None,
+    *,
+    mac_list=None,
+    svlan=None,
 )
 ```
 
@@ -111,11 +114,15 @@ bind_npu_device(
 | `upi` | 是 | 十六进制用户隔离标识，范围为 `"0x0001"` ～ `"0x0fff"`。 |
 | `ids` | 与 `count` 二选一 | 设备ID字符串列表，不允许重复。 |
 | `count` | 与 `ids` 二选一 | 自动选择的空闲NPU数量，支持1、2、4、8。 |
-| `need_nic` | 否 | 是否同时申请配套Hi1825网卡VFE，默认 `False`。 |
+| `need_nic` | 否 | 是否同时申请配套Hi1825网卡VFE，默认 `False`。为 `True` 时才允许传入 `mac_list`、`svlan`。 |
 | `client` | 否 | 客户端对象；省略时使用默认客户端。 |
+| `mac_list` | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空列表，数量必须等于NPU数量，地址不能重复。 |
+| `svlan` | 否 | 写入每张配套网卡VFE的SVLAN，范围 1 ～ 4094，默认 `None`（服务端按 1 处理）。 |
 
 > [!NOTE] 说明
-> 指定ID时，数量也只能为1、2、4或8个。
+> 
+> - 指定ID时，数量也只能为1、2、4或8 个。
+> - `need_nic=True` 时，服务端绑定成功后立即为配套NIC_VFE写入MAC地址（来自 `mac_list`，未提供时随机生成）并设置 `svlan`；失败时清除已写入的配置并释放本次绑定的设备。
 
 #### 示例
 
@@ -128,6 +135,7 @@ tid, uba, size, bus_guid, devices = bind_npu_device(
     upi="0x000f",
     ids=["1-1", "1-2"],
     need_nic=True,
+    mac_list=["02:00:00:00:00:01", "02:00:00:00:00:02"],
     client=client,
 )
 
@@ -209,6 +217,8 @@ create_vm(
     client=None,
     *,
     affinity_policy=None,
+    mac_list=None,
+    svlan=None,
 )
 ```
 
@@ -218,12 +228,14 @@ create_vm(
 
 | 参数 | 是否必填 | 说明 |
 | --- | --- | --- |
-| `upi` | 是 | 用户隔离标识，范围为 `"0x0001"`～`"0x0fff"`。 |
+| `upi` | 是 | 用户隔离标识，范围为 `"0x0001"` ～ `"0x0fff"`。 |
 | `xml_text` | 与 `xml_path` 二选一 | 基础XML文本。 |
 | `xml_path` | 与 `xml_text` 二选一 | 服务端可读取的基础XML文件路径。 |
-| `need_nic` | 否 | 是否同时申请配套Hi1825网卡VFE。 |
+| `need_nic` | 否 | 是否同时申请配套Hi1825网卡VFE。为 `True` 时才允许传入 `mac_list`、`svlan`。 |
+| `mac_list` | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空列表，数量必须等于NPU数量，地址不能重复。 |
+| `svlan` | 否 | 写入每张配套网卡VFE的SVLAN，范围 1 ～ 4094，默认 `None`（服务端按 1 处理）。 |
 | `npu_ids` | 否 | NPU设备ID字符串列表。 |
-| `npu_count` | 否 | 自动选择的NPU数量，支持1、2、4、8。 |
+| `npu_count` | 否 | 自动选择的NPU数量，支持 1、2、4、8。 |
 | `client` | 否 | 客户端对象。 |
 | `affinity_policy` | 否 | 内存与NPU的亲和策略：`"required"`、`"socket"`、`"preferred"`；默认 `None`，保持原有设备选择行为。 |
 
@@ -233,6 +245,8 @@ create_vm(
 - 请求NPU时，`npu_ids` 与 `npu_count` 二选一。
 - 指定设备ID时，不允许重复，数量只能为1、2、4或8个。
 - 创建普通虚拟机时，省略 `npu_ids` 和 `npu_count`。
+- `need_nic=True` 时必须请求NPU。`mac_list` 为可选：省略时服务端为每张配套VFE随机生成MAC；提供时每个元素为 `xx:xx:xx:xx:xx:xx` 形式的单播MAC地址，数量等于NPU数量且不重复。显式传入空列表会在SDK请求模型处抛 `ValidationError`，不会触发随机生成。`need_nic=False` 时不能传入 `mac_list` 和 `svlan`。
+- `svlan` 为可选，范围 1 ～ 4094，省略时默认1；SDK请求模型按该范围校验，越界抛 `ValidationError`。
 - `affinity_policy` 仅支持与 `npu_count` 配合使用；与 `npu_ids` 同时传入（包括空列表），或未指定 `npu_count` 时，服务端返回400。
 - 输入基础XML不应包含已有的UB controller、UB hostdev或 `ubmem_vmmu` 参数。
 
@@ -318,7 +332,7 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 **错误码说明**
 
 - 400：亲和策略与 `npu_ids` 同传、缺少 `npu_count`，或XML的大页、内存绑定格式和模式不符合要求时返回400。
-- 422：参数类型或策略枚举值不合法返回422。
+- 422：参数类型、取值范围（如 `svlan` 越界）或策略枚举值不合法返回422。
 - 503：亲和拓扑读取失败返回503。
 - 545：符合策略的空闲NPU不足，或XML内存绑定引用了宿主不存在的NUMA时，当前返回545。此情况需要核对并修改XML中的宿主NUMA编号。
 
@@ -339,14 +353,15 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
     print(result)
     ```
 
-2. 自动选择8个NPU，并申请配套Hi1825网卡：
+2. 自动选择2个NPU，并申请配套Hi1825网卡（MAC按NPU顺序写入对应VFE）：
 
     ```python
     result = create_vm(
         upi="0x000f",
         xml_path="/home/vm-base.xml",
-        npu_count=8,
+        npu_count=2,
         need_nic=True,
+        mac_list=["02:00:00:00:00:01", "02:00:00:00:00:02"],
         client=client,
     )
     ```

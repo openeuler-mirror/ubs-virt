@@ -15,30 +15,46 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from test.helpers import run_task
 
-from ub_device_manager.app.models import BindNpuDeviceRequest
+from ub_device_manager.app.models import BindNpuDeviceRequest, BindNpuDeviceResult, BoundUbDevice
 from ub_device_manager.constants import (
     BIND_REQUEST_CONTEXT_KEY,
     BIND_RESULT_CONTEXT_KEY,
     BOUND_DEVICES_CONTEXT_KEY,
+    CREATE_VM_REQUEST_CONTEXT_KEY,
     H2N_NIC_PAIRS_CONTEXT_KEY,
     H2N_REQUIRED_CONTEXT_KEY,
     NPU_LIST_CONTEXT_KEY,
     UNBIND_REQUEST_CONTEXT_KEY,
 )
+from ub_device_manager.domain.npu import npu_client as npu_client_module
 from ub_device_manager.domain.npu.npu_client import AffinityDeviceInfo, NpuClient, ProductType, UbDeviceInfo
 from ub_device_manager.domain.npu.npu_tasks import (
     ALLOWED_DEVICE_COUNTS,
     BindNpuDeviceTask,
+    ConfigureNpuNicTask,
     QueryNpuTask,
     UnbindNpuDeviceTask,
 )
 from ub_device_manager.exceptions import (
     H2NRequirementFailed,
     InvalidBindDeviceRequest,
+    NicConfigurationFailed,
     ResolveNpuDevicesFailed,
     UnbindDeviceFailed,
     UnbindDeviceNotFound,
 )
+
+MAC_1 = "02:00:00:00:00:01"
+
+
+def bind_result():
+    return BindNpuDeviceResult(
+        tid=1,
+        uba=2,
+        size=3,
+        bus_guid="bus-1",
+        devices=[BoundUbDevice(id="0-1", guid="guid-0-1", type="NPU")],
+    )
 
 
 def device(device_id, device_type="NPU", bus_guid=None):
@@ -76,11 +92,50 @@ class TestBindNpuDeviceRequestValidation:
             (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], count=1), "exactly one"),
             (BindNpuDeviceRequest(upi="0x1", ids=["1-1", "1-1"]), "repetitive"),
             (BindNpuDeviceRequest.model_construct(upi="0x1", ids=["1-1", "1-2", "1-3"], count=None, need_nic=False), "1/2/4/8"),
+            (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], need_nic=True, mac_list=[MAC_1, "02:00:00:00:00:02"]), "one MAC address per NPU"),
+            (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], need_nic=True, mac_list=["not-a-mac"]), "Invalid MAC address"),
+            (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], need_nic=True, mac_list=["ff:00:00:00:00:01"]), "must be unicast"),
+            (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], need_nic=True, mac_list=["00:00:00:00:00:00"]), "must not be all zeros"),
+            (BindNpuDeviceRequest(upi="0x1", count=2, need_nic=True, mac_list=[MAC_1, MAC_1]), "duplicated"),
+            (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], mac_list=[MAC_1]), "mac_list requires need_nic"),
+            (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], svlan=1), "svlan requires need_nic"),
+            # An empty list is rejected by the request model; bypass it to keep the task-level guard covered.
+            (BindNpuDeviceRequest.model_construct(
+                upi="0x1", ids=["1-1"], count=None, need_nic=True, mac_list=[], svlan=None), "mac_list must not be empty"),
+            # Out-of-range SVLAN is rejected by the request model; bypass it to keep the task-level guard covered.
+            (BindNpuDeviceRequest.model_construct(
+                upi="0x1", ids=["1-1"], count=None, need_nic=True, mac_list=None, svlan=0), "SVLAN must be in range"),
+            (BindNpuDeviceRequest.model_construct(
+                upi="0x1", ids=["1-1"], count=None, need_nic=True, mac_list=None, svlan=4095), "SVLAN must be in range"),
         ],
     )
     async def test_invalid_requests_are_rejected(self, payload, message):
         with pytest.raises(InvalidBindDeviceRequest, match=message):
             BindNpuDeviceTask._validate_request(payload)
+
+    async def test_accepts_mac_list_for_need_nic(self):
+        BindNpuDeviceTask._validate_request(
+            BindNpuDeviceRequest(upi="0x1", count=2, need_nic=True,
+                                 mac_list=[MAC_1, "02:00:00:00:00:02"]),
+        )
+
+    async def test_generates_random_mac_list_when_omitted(self):
+        request = BindNpuDeviceRequest(upi="0x1", count=2, need_nic=True)
+
+        BindNpuDeviceTask._validate_request(request)
+
+        assert len(request.mac_list) == 2
+        assert len(set(request.mac_list)) == 2
+        for mac in request.mac_list:
+            assert npu_client_module.SAFE_MAC_ADDRESS.fullmatch(mac)
+            assert mac.startswith("02:")
+
+    async def test_mac_list_is_case_insensitive_when_checking_duplicates(self):
+        with pytest.raises(InvalidBindDeviceRequest, match="duplicated"):
+            BindNpuDeviceTask._validate_request(
+                BindNpuDeviceRequest(upi="0x1", count=2, need_nic=True,
+                                     mac_list=["02:00:00:00:00:0A", "02:00:00:00:00:0a"]),
+            )
 
     async def test_allowed_counts_are_stable(self):
         assert ALLOWED_DEVICE_COUNTS == {1, 2, 4, 8}
@@ -102,7 +157,7 @@ class TestBindNpuDeviceTaskExecute:
         with pytest.raises(H2NRequirementFailed, match="unknown product type") as caught:
             await run_task(
                 BindNpuDeviceTask(),
-                {BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", ids=["0-1"], need_nic=True)},
+                {BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", ids=["0-1"], need_nic=True, mac_list=[MAC_1])},
             )
         assert caught.value.detail.endswith(".")
         mock_bind.assert_not_awaited()
@@ -124,7 +179,7 @@ class TestBindNpuDeviceTaskExecute:
 
         context = await run_task(
             BindNpuDeviceTask(),
-            {BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", ids=["0-1"], need_nic=True)},
+            {BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", ids=["0-1"], need_nic=True, mac_list=[MAC_1])},
         )
 
         assert context.get(H2N_NIC_PAIRS_CONTEXT_KEY) == [("guid-2-1", "7")]
@@ -171,6 +226,102 @@ class TestBindNpuDeviceTaskExecute:
                 BindNpuDeviceTask(),
                 {BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", ids=["9-9"])},
             )
+
+
+class TestConfigureNpuNicTaskShouldRun:
+    async def test_skips_when_no_bind_request(self):
+        assert await ConfigureNpuNicTask().should_run() is False
+
+    async def test_skips_when_need_nic_is_false(self):
+        task = ConfigureNpuNicTask()
+        task.context.set(BIND_REQUEST_CONTEXT_KEY, BindNpuDeviceRequest(upi="0x1", count=1))
+
+        assert await task.should_run() is False
+
+    async def test_skips_when_vm_creation_chain_handles_configuration(self):
+        task = ConfigureNpuNicTask()
+        task.context.set(BIND_REQUEST_CONTEXT_KEY,
+                         BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True, mac_list=[MAC_1]))
+        task.context.set(CREATE_VM_REQUEST_CONTEXT_KEY, object())
+        task.context.set(BIND_RESULT_CONTEXT_KEY, bind_result())
+
+        assert await task.should_run() is False
+
+    async def test_skips_without_bind_result(self):
+        task = ConfigureNpuNicTask()
+        task.context.set(BIND_REQUEST_CONTEXT_KEY,
+                         BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True, mac_list=[MAC_1]))
+
+        assert await task.should_run() is False
+
+    async def test_runs_for_standalone_bind_request(self):
+        task = ConfigureNpuNicTask()
+        task.context.set(BIND_REQUEST_CONTEXT_KEY,
+                         BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True, mac_list=[MAC_1]))
+        task.context.set(BIND_RESULT_CONTEXT_KEY, bind_result())
+
+        assert await task.should_run() is True
+
+
+class TestConfigureNpuNicTaskExecute:
+    @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock, return_value=[("eth0", "7")])
+    async def test_configures_nic_pairs_with_mac_list(self, mock_configure):
+        await run_task(
+            ConfigureNpuNicTask(),
+            {
+                BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True,
+                                                              mac_list=[MAC_1]),
+                BIND_RESULT_CONTEXT_KEY: bind_result(),
+                H2N_NIC_PAIRS_CONTEXT_KEY: [("pfe-1", "7")],
+            },
+        )
+
+        mock_configure.assert_awaited_once_with([("pfe-1", "7")], [MAC_1], svlan=None)
+
+    @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock, return_value=[("eth0", "7")])
+    async def test_passes_requested_svlan(self, mock_configure):
+        await run_task(
+            ConfigureNpuNicTask(),
+            {
+                BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True,
+                                                              mac_list=[MAC_1], svlan=300),
+                BIND_RESULT_CONTEXT_KEY: bind_result(),
+                H2N_NIC_PAIRS_CONTEXT_KEY: [("pfe-1", "7")],
+            },
+        )
+
+        mock_configure.assert_awaited_once_with([("pfe-1", "7")], [MAC_1], svlan=300)
+
+    @patch.object(NpuClient, "free_devices", new_callable=AsyncMock)
+    @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock, side_effect=RuntimeError("set failed"))
+    async def test_failure_releases_devices_and_is_wrapped(self, mock_configure, mock_free):
+        with pytest.raises(NicConfigurationFailed, match="set failed"):
+            await run_task(
+                ConfigureNpuNicTask(),
+                {
+                    BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True,
+                                                                  mac_list=[MAC_1]),
+                    BIND_RESULT_CONTEXT_KEY: bind_result(),
+                    H2N_NIC_PAIRS_CONTEXT_KEY: [("pfe-1", "7")],
+                },
+            )
+
+        mock_free.assert_awaited_once_with("bus-1", [{"device_id": "0-1", "device_type": "NPU"}])
+
+    @patch.object(NpuClient, "free_devices", new_callable=AsyncMock, side_effect=RuntimeError("free failed"))
+    @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock, side_effect=RuntimeError("set failed"))
+    async def test_release_failure_keeps_original_error(self, mock_configure, mock_free):
+        with pytest.raises(NicConfigurationFailed, match="set failed"):
+            await run_task(
+                ConfigureNpuNicTask(),
+                {
+                    BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True,
+                                                                  mac_list=[MAC_1]),
+                    BIND_RESULT_CONTEXT_KEY: bind_result(),
+                },
+            )
+
+        mock_free.assert_awaited_once()
 
 
 class TestUnbindNpuDeviceTaskShouldRun:

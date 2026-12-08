@@ -21,9 +21,29 @@
 #include "log.h"
 #include "mem_limiter.h"
 #include "npu_manager.h"
+#include "runtime_hook.h"
 #include "securec.h"
+#include "swap_monitor_thread.h"
 
 extern "C" {
+void __enpu_global_init_post(void);
+
+static rtError_t stub_query_hbm_failure(rtMemInfoType_t type, size_t *freeSize, size_t *totalSize)
+{
+    (void)type;
+    (void)freeSize;
+    (void)totalSize;
+    return ACL_ERROR_FAILURE;
+}
+
+static rtError_t stub_query_hbm_success(rtMemInfoType_t type, size_t *freeSize, size_t *totalSize)
+{
+    (void)type;
+    *freeSize = 128 * MB_TO_B;
+    *totalSize = 512 * MB_TO_B;
+    return RT_ERROR_NONE;
+}
+
 int stub_load_config(const char *path)
 {
     (void)path;
@@ -202,6 +222,31 @@ TEST_F(NpuManagerTest, EnpuGlobalInitSuccess)
     enpu_global_init(); // should call once
     enpu_global_init(); // should not call again
     // No crash or error expected
+}
+
+TEST_F(NpuManagerTest, PostInitCapsLocalLimitOnlyAfterSuccessfulHbmQuery)
+{
+    const size_t savedRequest = get_mem_request_quota();
+    const size_t savedLimit = get_mem_limit_quota();
+    void *savedEntry = rt_library_entry[HOOK_rtMemGetInfoEx].func_ptr;
+    swap_monitor_thread_t *monitor = nullptr;
+    MOCKER(swap_monitor_get_thread).stubs().will(returnValue(&monitor));
+    MOCKER(get_shm_state).stubs().will(returnValue(static_cast<shm_state_t *>(nullptr)));
+    set_mem_request_quota(256 * MB_TO_B);
+    set_mem_limit_quota(1024 * MB_TO_B);
+
+    rt_library_entry[HOOK_rtMemGetInfoEx].func_ptr = reinterpret_cast<void *>(stub_query_hbm_failure);
+    __enpu_global_init_post();
+    EXPECT_EQ(get_mem_limit_quota(), 1024U * MB_TO_B);
+
+    rt_library_entry[HOOK_rtMemGetInfoEx].func_ptr = reinterpret_cast<void *>(stub_query_hbm_success);
+    __enpu_global_init_post();
+    EXPECT_EQ(get_mem_limit_quota(), 512U * MB_TO_B);
+    EXPECT_EQ(get_mem_request_quota(), 256U * MB_TO_B);
+
+    rt_library_entry[HOOK_rtMemGetInfoEx].func_ptr = savedEntry;
+    set_mem_request_quota(savedRequest);
+    set_mem_limit_quota(savedLimit);
 }
 
 /* cmd_seq 去重依赖的进程级序号存取接口 */

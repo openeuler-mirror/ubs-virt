@@ -103,6 +103,27 @@ class TestParseRelaxedJson:
         assert cli.parse_relaxed_json("not json at all") is None
 
 
+class TestParseBracketList:
+    async def test_parses_bracketed_values_without_quotes(self):
+        assert cli.parse_bracket_list("[02:00:00:00:00:01,02:00:00:00:00:02]") == [
+            "02:00:00:00:00:01",
+            "02:00:00:00:00:02",
+        ]
+
+    async def test_parses_numbers_and_mixed_quotes(self):
+        assert cli.parse_bracket_list('[1,"a",\'b\']') == [1, "a", "b"]
+
+    async def test_empty_brackets_return_empty_list(self):
+        assert cli.parse_bracket_list("[]") == []
+
+    async def test_tolerates_spaces_around_items(self):
+        assert cli.parse_bracket_list("[ 1 , 2 ]") == [1, 2]
+
+    async def test_non_bracket_input_returns_none(self):
+        assert cli.parse_bracket_list("1,2,3") is None
+        assert cli.parse_bracket_list("[unterminated") is None
+
+
 class TestParseKeyValuePairs:
     async def test_comma_separated(self):
         assert cli.parse_key_value_pairs("a=1,b=2") == {"a": 1, "b": 2}
@@ -162,12 +183,31 @@ class TestCastAndValidateValue:
         [
             ("1,2,3", [1, 2, 3]),
             ("[1,2]", [1, 2]),
+            ("[1, 2]", [1, 2]),
+            ('["a","b"]', ["a", "b"]),
+            ("['a','b']", ["a", "b"]),
+            ("[02:00:00:00:00:01,02:00:00:00:00:02]", ["02:00:00:00:00:01", "02:00:00:00:00:02"]),
+            ("[1-1,1-2]", ["1-1", "1-2"]),
+            ("[]", []),
             ("'a','b'", ["'a'", "'b'"]),
             (["x"], ["x"]),
         ],
     )
     async def test_list_casting(self, raw, expected):
         assert cli.cast_and_validate_value(raw, list, "p") == expected
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ('["1","2","3"]', ["1", "2", "3"]),
+            ("[1,2,3]", ["1", "2", "3"]),
+            ("1,2,3", ["1", "2", "3"]),
+            ("[true,2]", ["true", "2"]),
+            ("[02:00:00:00:00:01,02:00:00:00:00:02]", ["02:00:00:00:00:01", "02:00:00:00:00:02"]),
+        ],
+    )
+    async def test_string_list_items_are_coerced_to_text(self, raw, expected):
+        assert cli.cast_and_validate_value(raw, list, "p", item_type="string") == expected
 
     async def test_invalid_list_exits(self):
         with pytest.raises(typer.Exit):
@@ -234,6 +274,26 @@ class TestApplication:
         assert result.exit_code == 0, result.output
         request = mock_client.return_value.__enter__.return_value.request
         assert request.call_args.kwargs['json']['affinity_policy'] == 'preferred'
+
+    @patch.object(cli, "get_server_client")
+    async def test_npu_bind_mac_list_bracket_option_is_forwarded(self, mock_client):
+        response = httpx.Response(200, json={'msg': 'ok'})
+        mock_client.return_value.__enter__.return_value.request.return_value = response
+        result = CliRunner().invoke(cli.app, ['npu', 'bind', '--upi', '0x1', '--ids', '1-1,1-2',
+            '--need_nic', 'true', '--mac_list', '[02:00:00:00:00:01,02:00:00:00:00:02]'])
+        assert result.exit_code == 0, result.output
+        request = mock_client.return_value.__enter__.return_value.request
+        assert request.call_args.kwargs['json']['mac_list'] == ['02:00:00:00:00:01', '02:00:00:00:00:02']
+
+    @patch.object(cli, "get_server_client")
+    async def test_npu_bind_mac_list_numeric_bracket_option_is_forwarded(self, mock_client):
+        response = httpx.Response(200, json={'msg': 'ok'})
+        mock_client.return_value.__enter__.return_value.request.return_value = response
+        result = CliRunner().invoke(cli.app, ['npu', 'bind', '--upi', '0x1', '--ids', '1-1,1-2',
+            '--need_nic', 'true', '--mac_list', '[1,2,3]'])
+        assert result.exit_code == 0, result.output
+        request = mock_client.return_value.__enter__.return_value.request
+        assert request.call_args.kwargs['json']['mac_list'] == ['1', '2', '3']
 
     async def test_help_lists_available_groups(self):
         result = CliRunner().invoke(cli.app, ["--help"])
