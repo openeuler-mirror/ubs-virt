@@ -336,13 +336,17 @@ void unregister_from_shm_state(shm_state_t *state, int vnpu_id, int slot)
         return;
     }
 
-    process_entry_t *entry = &state->entries[vnpu_id].processes[slot];
+    vnpu_shm_entry_t *vnpu_entry = &state->entries[vnpu_id];
+    process_entry_t *entry = &vnpu_entry->processes[slot];
 
-    /* 主动释放本进程剩余的 hbm_used，避免水位计算短暂偏高（不依赖 watchdog 兜底） */
-    uint64_t remaining = atomic_load(&entry->hbm_used);
+    /* 原子取走进程余额，避免与 watchdog 重复扣减。 */
+    uint_fast64_t remaining = atomic_exchange(&entry->hbm_used, 0);
     if (remaining > 0) {
-        atomic_fetch_sub(&state->entries[vnpu_id].hbm_used, remaining);
-        atomic_store(&entry->hbm_used, 0);
+        uint_fast64_t used = atomic_load(&vnpu_entry->hbm_used);
+        uint_fast64_t next;
+        do {
+            next = used >= remaining ? used - remaining : 0;
+        } while (!atomic_compare_exchange_weak(&vnpu_entry->hbm_used, &used, next));
     }
 
     atomic_store(&entry->swapped, false);

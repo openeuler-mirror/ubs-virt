@@ -111,8 +111,8 @@ static void reset_runtime_state(shm_state_t *state, vnpu_time_slice_sched_t *sch
 }
 
 /* 进程级存活检测: 心跳超时 (PROCESS_ALIVE_TIMEOUT_NS) 的僵死进程, 回收其
- * hbm_used 余额与 swap buffer, 并释放槽位. 与正常注销 (unregister_from_shm_state)
- * 幂等兼容, 两者对 active/hbm_used 的操作均为 atomic_store/atomic_fetch_sub.
+ * hbm_used 余额与 swap buffer, 并释放槽位. 与主动注销一样, 用 atomic_exchange 取走余额,
+ * 避免对同一笔余额重复扣减.
  * 回收前先代死进程 ack 换出命令: 槽位一旦被清空就再也无法判断它是否欠一次 ack. */
 static void reap_dead_processes(shm_manager_t *shm_mgr, shm_state_t *state, int phy_id, uint64_t now_ns,
                                 uint64_t timeout_ns)
@@ -167,10 +167,13 @@ static void reap_dead_processes(shm_manager_t *shm_mgr, shm_state_t *state, int 
             }
 
             /* 1. 释放 hbm_used 余额, 扣减 vnpu 级计数 */
-            uint64_t leaked = atomic_load(&pe->hbm_used);
+            uint_fast64_t leaked = atomic_exchange(&pe->hbm_used, 0);
             if (leaked > 0) {
-                atomic_fetch_sub(&vnpu_entry->hbm_used, leaked);
-                atomic_store(&pe->hbm_used, 0);
+                uint_fast64_t used = atomic_load(&vnpu_entry->hbm_used);
+                uint_fast64_t next;
+                do {
+                    next = used >= leaked ? used - leaked : 0;
+                } while (!atomic_compare_exchange_weak(&vnpu_entry->hbm_used, &used, next));
             }
 
             /* 2. 释放 swap buffer: swap_size != 0 表示 manager 已分配 buffer(可能尚未完成换出),
