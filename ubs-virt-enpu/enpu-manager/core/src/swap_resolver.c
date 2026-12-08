@@ -281,9 +281,14 @@ static void rollback_swap_buffers(shm_state_t *state, int phy_id, int vnpu_id, u
 {
     for (int slot = 0; slot < MAX_PROCESSES_PER_VNPU; slot++) {
         if ((allocated_mask >> slot) & 1ULL) {
-            (void)shm_free_per_process(state, vnpu_id, slot);
-            LOG_WARN("swap_resolver_write_swap_command: rollback slot=%d for phy_id=%d, vnpu_id=%d", slot,
-                     phy_id, vnpu_id);
+            int ret = shm_free_per_process(state, vnpu_id, slot);
+            if (ret != ENPU_SUCCESS) {
+                LOG_ERROR("Swap buffer rollback failed: phy_id=%d, vnpu_id=%d, slot=%d, ret=%d", phy_id, vnpu_id, slot,
+                          ret);
+                continue;
+            }
+            LOG_WARN("swap_resolver_write_swap_command: rollback slot=%d for phy_id=%d, vnpu_id=%d", slot, phy_id,
+                     vnpu_id);
         }
     }
 }
