@@ -14,7 +14,6 @@
 #include "log.h"
 #include "npu_manager.h"
 #include "runtime_hook.h"
-#include "stream_drain.h"
 
 RUNTIME_HOOK_DEFINE(rtEventCreate, rtEvent_t *evt)
 {
@@ -192,26 +191,26 @@ RUNTIME_HOOK_DEFINE(aclrtDestroyEventImpl, aclrtEvent event)
     return ret;
 }
 
+static aclError destroy_runtime_stream(rtStream_t stream)
+{
+    return RUNTIME_HOOK_CALL(rt_library_entry, rtStreamDestroy, stream);
+}
+
+static aclError destroy_acl_stream(rtStream_t stream)
+{
+    return RUNTIME_HOOK_CALL(rt_library_entry, aclrtDestroyStream, stream);
+}
+
 RUNTIME_HOOK_DEFINE(rtStreamDestroy, rtStream_t stm)
 {
     LOG_DEBUG("Hook init rtStreamDestroy.");
-    core_limiter(stm, remove_stream, NULL);
-    if (!stream_drain_wait_stream(stm)) {
-        return ACL_ERROR_FAILURE;
-    }
-    aclError ret = RUNTIME_HOOK_CALL(rt_library_entry, rtStreamDestroy, stm);
-    return ret;
+    return destroy_tracked_stream(stm, destroy_runtime_stream);
 }
 
 RUNTIME_HOOK_DEFINE(aclrtDestroyStream, aclrtStream stream)
 {
     LOG_DEBUG("Hook init aclrtDestroyStream.");
-    core_limiter(stream, remove_stream, NULL);
-    if (!stream_drain_wait_stream(stream)) {
-        return ACL_ERROR_FAILURE;
-    }
-    aclError ret = RUNTIME_HOOK_CALL(rt_library_entry, aclrtDestroyStream, stream);
-    return ret;
+    return destroy_tracked_stream(stream, destroy_acl_stream);
 }
 
 RUNTIME_HOOK_DEFINE(rtsNotifyCreate, rtNotify_t *notify, uint64_t flag)
