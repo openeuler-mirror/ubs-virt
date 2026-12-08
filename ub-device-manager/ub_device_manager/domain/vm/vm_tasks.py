@@ -12,7 +12,7 @@
 from __future__ import annotations
 import os
 import asyncio
-from typing import List
+from typing import List, Optional
 
 from defusedxml.ElementTree import ParseError
 from loguru import logger
@@ -25,7 +25,12 @@ from ub_device_manager.exceptions import (
     H2NCheckFailed, InvalidCreateVmRequest, NicConfigurationFailed, VmXmlBuildFailed, VmXmlTooLarge,
     ensure_terminal_period,
 )
-from ub_device_manager.domain.npu.npu_client import NpuClient
+from ub_device_manager.domain.npu.npu_client import (
+    NpuClient,
+    generate_mac_list,
+    normalize_mac_address,
+    normalize_svlan,
+)
 from ub_device_manager.domain.npu.h2n import wait_h2n_healthy
 from ub_device_manager.constants import (
     BIND_REQUEST_CONTEXT_KEY,
@@ -93,6 +98,8 @@ class PrepareVmXmlTask(AsyncTask):
                 ids=request.npu_ids,
                 count=request.npu_count,
                 need_nic=request.need_nic,
+                mac_list=request.mac_list,
+                svlan=request.svlan,
             ))
 
     @staticmethod
@@ -112,6 +119,49 @@ class PrepareVmXmlTask(AsyncTask):
             raise InvalidCreateVmRequest("xml_text is empty")
         if request.xml_path is not None and not request.xml_path.strip():
             raise InvalidCreateVmRequest("xml_path is empty")
+        expected_nic_count = len(request.npu_ids) if request.npu_ids else (request.npu_count or 0)
+        if not request.need_nic:
+            if request.mac_list is not None:
+                raise InvalidCreateVmRequest("mac_list requires need_nic")
+            if request.svlan is not None:
+                raise InvalidCreateVmRequest("svlan requires need_nic")
+            return
+        if expected_nic_count == 0:
+            raise InvalidCreateVmRequest("need_nic requires npu_ids or npu_count")
+        if request.svlan is not None:
+            try:
+                normalize_svlan(request.svlan)
+            except ValueError as exc:
+                raise InvalidCreateVmRequest(str(exc)) from exc
+        # Fill the request so later tasks configure exactly the MAC addresses selected here.
+        request.mac_list = PrepareVmXmlTask._resolve_mac_list(request.mac_list, expected_nic_count)
+
+    @staticmethod
+    def _resolve_mac_list(mac_list: Optional[List[str]], expected_count: int) -> List[str]:
+        """Validate the requested MAC list or generate one random MAC address per NPU.
+
+        ``None`` means the caller omitted the option and random addresses are generated; an explicit
+        empty list is rejected so the request never reaches the device enable step.
+        """
+        if mac_list is None:
+            generated = generate_mac_list(expected_count)
+            logger.info("No mac_list provided, generated MAC addresses: {}", generated)
+            return generated
+        if not mac_list:
+            raise InvalidCreateVmRequest("mac_list must not be empty")
+        if len(mac_list) != expected_count:
+            raise InvalidCreateVmRequest(
+                f"mac_list must contain one MAC address per NPU, expected {expected_count}, got {len(mac_list)}"
+            )
+        normalized = []
+        for mac in mac_list:
+            try:
+                normalized.append(normalize_mac_address(mac))
+            except ValueError as exc:
+                raise InvalidCreateVmRequest(str(exc)) from exc
+        if len(set(normalized)) != len(normalized):
+            raise InvalidCreateVmRequest("mac_list contains duplicated MAC address")
+        return normalized
 
     @staticmethod
     def _load_and_validate_xml(request: CreateVmRequest, xml_builder: VmXmlBuilder) -> str:
@@ -210,8 +260,15 @@ class BuildAndStartVmTask(AsyncTask):
             if nic_pairs and h2n_required:
                 await self._check_h2n(nic_pairs)
             if nic_pairs:
+                mac_list = self._nic_mac_list()
+                if len(mac_list) != len(nic_pairs):
+                    raise InvalidCreateVmRequest(
+                        f"mac_list must contain one MAC address per NIC VFE, "
+                        f"expected {len(nic_pairs)}, got {len(mac_list)}"
+                    )
                 try:
-                    configured_nics = await self.npu_client.configure_nics(nic_pairs)
+                    configured_nics = await self.npu_client.configure_nics(
+                        nic_pairs, mac_list, svlan=self._nic_svlan())
                 except Exception as exc:
                     raise NicConfigurationFailed(ensure_terminal_period(str(exc))) from exc
             final_xml = self.xml_builder.build(xml, bind_result, smbios_type131=smbios_type131)
@@ -232,6 +289,14 @@ class BuildAndStartVmTask(AsyncTask):
             device_list,
             bind_result.bus_guid,
         )
+
+    def _nic_mac_list(self) -> List[str]:
+        request: CreateVmRequest = self.context.get(CREATE_VM_REQUEST_CONTEXT_KEY)
+        return list(request.mac_list or []) if request else []
+
+    def _nic_svlan(self) -> Optional[int]:
+        request: CreateVmRequest = self.context.get(CREATE_VM_REQUEST_CONTEXT_KEY)
+        return request.svlan if request else None
 
     @staticmethod
     async def _check_h2n(nic_pairs: list[tuple[str, str]]) -> None:

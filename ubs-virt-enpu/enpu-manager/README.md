@@ -53,8 +53,8 @@ enpu-manager 通过 HTTP over UDS 的 REST API 接收 vNPU 分配/释放/查询�
 ## 源码获取
 
 ```shell
-git clone <ubs-virt-enpu-url>
-cd ubs-virt-enpu/enpu-manager
+git clone https://gitcode.com/openeuler/ubs-virt.git
+cd ubs-virt/ubs-virt-enpu/enpu-manager
 ```
 
 ## 编译
@@ -71,8 +71,7 @@ cd ubs-virt-enpu/enpu-manager
 ```shell
 sudo dnf install cmake gcc gcc-c++ cjson-devel libboundscheck rpm-build
 
-cd deploy
-bash build_rpm.sh
+bash deploy/build_rpm.sh
 ```
 
 该脚本在 Git 工作区中归档 `enpu-manager`、`vcann-rt` 和 `common`，依次编译 `core`、`standalone` 和 `vcann-rt`，并将产物打进同一个 RPM。需要自定义部署路径时，请参见[自定义打包路径](#package-paths)。
@@ -105,23 +104,6 @@ bash make_build.sh
 
 ## 部署
 
-<a id="package-paths"></a>
-
-### 自定义 RPM / DEB 打包路径（可选）
-
-从源码打包时，`ASCEND_HOME_PATH` 和 `ENPU_ASCEND_DRIVER_PATH` 分别指定写入 systemd 服务配置的 CANN 和 Driver 路径。未设置时分别使用 `/usr/local/Ascend/cann` 和 `/usr/local/Ascend`。这些路径在服务启动时使用，打包机器可以没有对应的安装目录。
-
-例如，在 `enpu-manager` 目录下执行以下命令，为 RPM 配置 CANN 9.1.0 和非默认 Driver 路径。打包 DEB 时，将命令中的 `build_rpm.sh` 换成 `build_deb.sh`。
-
-```shell
-cd deploy
-ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.1.0 \
-  ENPU_ASCEND_DRIVER_PATH=/opt/Ascend \
-  bash build_rpm.sh
-```
-
-打包脚本会把 `${ASCEND_HOME_PATH}/lib64` 和 `${ENPU_ASCEND_DRIVER_PATH}/driver/lib64/driver` 写入服务的 `LD_LIBRARY_PATH`。部署机器上的路径有差异时，可在安装后按[指定 CANN 运行时版本](#select-cann-runtime)覆盖服务的库路径。
-
 ### 方式一：RPM 包安装（openEuler，推荐）
 
 安装包为**一体化包**，同时包含宿主机侧 `enpu-manager` 与容器侧 `vCANN-RT` 运行时：
@@ -144,9 +126,9 @@ RPM 中的 `libvruntime.so` 归 `root:root` 所有。按当前构建权限，非
 RPM 中的 `enpu-manager` 主程序内置 `$ORIGIN/../lib` 搜索路径，会从相邻的 `lib/` 目录加载核心库，安装后无需为核心库单独配置 `LD_LIBRARY_PATH`。
 
 ```shell
-sudo dnf install enpu-manager-*.rpm
+sudo dnf install rpmbuild/RPMS/<arch>/enpu-manager-*.rpm
 # 或
-sudo rpm -ivh enpu-manager-*.rpm
+sudo rpm -ivh rpmbuild/RPMS/<arch>/enpu-manager-*.rpm
 ```
 
 RPM 安装会部署上表中的文件，并通过 `%systemd_post` 和 `ldconfig` 处理服务注册和库缓存。部署环境与包内路径一致时，无需手动设置 `LD_LIBRARY_PATH`。如需选择其他版本，请参见[指定 CANN 运行时版本](#select-cann-runtime)。
@@ -160,9 +142,9 @@ RPM 安装会部署上表中的文件，并通过 `%systemd_post` 和 `ldconfig`
 升级前停止使用当前 vCANN-RT 的业务。下面以 `1.0.0-2.aarch64` 为例，请替换为实际 RPM 文件名。使用 DNF 或 RPM，任选一种：
 
 ```shell
-sudo dnf upgrade ./enpu-manager-1.0.0-2.aarch64.rpm
+sudo dnf upgrade rpmbuild/RPMS/<arch>/enpu-manager-1.0.0-2.aarch64.rpm
 # 或者在依赖已就绪时直接升级本地包
-sudo rpm -Uvh ./enpu-manager-1.0.0-2.aarch64.rpm
+sudo rpm -Uvh rpmbuild/RPMS/<arch>/enpu-manager-1.0.0-2.aarch64.rpm
 ```
 
 需要覆盖安装同版本号的本地包时，执行 `sudo rpm -Uvh --replacepkgs ./enpu-manager-1.0.0-1.aarch64.rpm`。升级时，RPM 会尝试重启原本正在运行的服务。对于单独挂载 `libvruntime.so` 文件的容器，升级后重新创建容器再启动业务，以便加载与宿主机 manager 同版本的 RT。
@@ -175,8 +157,9 @@ sudo rpm -Uvh ./enpu-manager-1.0.0-2.aarch64.rpm
 
 ```shell
 rpm -q enpu-manager
+sudo systemctl start enpu-manager.service
 sudo systemctl status enpu-manager.service --no-pager -l
-systemctl show enpu-manager.service -p ExecStart
+sudo systemctl show enpu-manager.service -p ExecStart
 ```
 
 服务应显示 `active (running)`，并运行 `/opt/enpu/enpu-manager/bin/enpu-manager`。如果启动路径不同，用 `systemctl cat enpu-manager.service` 检查是否有旧的 `ExecStart` 覆盖配置。
@@ -407,7 +390,8 @@ enpu-cli list
 该命令调用 `GET /api/v1/devices`，输出 `NPU Devices:` 以及接口返回的设备 JSON。例如：
 
 ```bash
-enpu-cli list
+NPU Devices:
+{"devices":[{"phy_id":0,"minor_name":"Ascend0","uuid":"uuid-0","aicore_available":20,"hbm_available":28672,"vnpu_available":124,"oversub_ratio":0.20},{"phy_id":1,"minor_name":"Ascend1","uuid":"uuid-1","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":2,"minor_name":"Ascend2","uuid":"uuid-2","aicore_available":100,"hbm_available":86016,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":3,"minor_name":"Ascend3","uuid":"uuid-3","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":4,"minor_name":"Ascend4","uuid":"uuid-4","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":5,"minor_name":"Ascend5","uuid":"uuid-5","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":6,"minor_name":"Ascend6","uuid":"uuid-6","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":7,"minor_name":"Ascend7","uuid":"uuid-7","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00}]}
 ```
 
 设备字段含义见下方[查询设备列表](#查询设备列表)。

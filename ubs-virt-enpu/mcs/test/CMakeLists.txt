@@ -80,6 +80,7 @@ target_compile_definitions(mcs_test PRIVATE MCS_TEST_MAIN_SUITE)
 
 add_executable(mcs_memory_test
     ${PROJECT_SOURCE_DIR}/src/mcs_config.c
+    ${PROJECT_SOURCE_DIR}/src/mcs_log.c
     ${PROJECT_SOURCE_DIR}/src/mcs_mem.c
     ${PROJECT_SOURCE_DIR}/common/mem_limiter.c
     ${PROJECT_SOURCE_DIR}/common/memory.c

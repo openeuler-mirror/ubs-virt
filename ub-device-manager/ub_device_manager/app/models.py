@@ -57,6 +57,17 @@ class CreateVmRequest(BaseModel):
         description='Whether to automatically select NIC devices based on NPU affinity.',
         examples=[False],
     )
+    mac_list: Optional[List[str]] = Field(
+        None,
+        description='MAC addresses for the NIC VFEs of the selected NPUs, matched by position: the first address is assigned to the first NPU, the second to the second NPU, and so on. When omitted, a random locally administered MAC address is generated for each NPU. When provided, the list must not be empty, the count must equal the NPU count and the addresses must be unique. Each address must be a unicast MAC address such as 02:00:00:00:00:01. Requires need_nic.',
+        examples=[['02:00:00:00:00:01', '02:00:00:00:00:02']],
+        min_length=1,
+    )
+    svlan: Optional[conint(ge=1, le=4094)] = Field(
+        None,
+        description='SVLAN written to every selected NIC VFE, from 1 to 4094. Defaults to 1 when omitted. Requires need_nic.',
+        examples=[1],
+    )
     npu_ids: Optional[List[str]] = Field(
         None,
         description='Explicit NPU device IDs. Duplicates are not allowed and this field is mutually exclusive with npu_count.',
@@ -98,6 +109,17 @@ class BindNpuDeviceRequest(BaseModel):
         False,
         description='Whether to automatically select NIC devices based on NPU affinity.',
         examples=[False],
+    )
+    mac_list: Optional[List[str]] = Field(
+        None,
+        description='MAC addresses for the NIC VFEs of the selected NPUs, matched by position: the first address is assigned to the first NPU, the second to the second NPU, and so on. When omitted, a random locally administered MAC address is generated for each NPU. When provided, the list must not be empty, the count must equal the NPU count and the addresses must be unique. Each address must be a unicast MAC address such as 02:00:00:00:00:01. Requires need_nic.',
+        examples=[['02:00:00:00:00:01', '02:00:00:00:00:02']],
+        min_length=1,
+    )
+    svlan: Optional[conint(ge=1, le=4094)] = Field(
+        None,
+        description='SVLAN written to every selected NIC VFE, from 1 to 4094. Defaults to 1 when omitted. Requires need_nic.',
+        examples=[1],
     )
 
 

@@ -20,6 +20,9 @@
 #include "mcs_rtapi.h"
 
 int g_stub_symbols_available = 1;
+int g_stub_dlopen_calls = 0;
+int g_stub_dlsym_calls = 0;
+int g_stub_default_dlsym_calls = 0;
 int g_stub_set_device_return = 0;
 int g_stub_core_count_return = 0;
 int g_stub_device_info_return = 0;
@@ -35,6 +38,9 @@ uint32_t g_stub_res_value = 99;
 void reset_runtime_stub(void)
 {
     g_stub_symbols_available = 1;
+    g_stub_dlopen_calls = 0;
+    g_stub_dlsym_calls = 0;
+    g_stub_default_dlsym_calls = 0;
     g_stub_set_device_return = 0;
     g_stub_core_count_return = 0;
     g_stub_device_info_return = 0;
@@ -52,6 +58,7 @@ void *__wrap_dlopen(const char *filename, int flags)
 {
     (void)filename;
     (void)flags;
+    g_stub_dlopen_calls++;
     return g_stub_symbols_available ? (void *)(uintptr_t)1 : NULL;
 }
 
@@ -162,7 +169,10 @@ static rtError_t stub_rtMemGetInfoEx(rtMemInfoType_t memInfoType, size_t *freeSi
 
 void *__wrap_dlsym(void *handle, const char *symbol)
 {
-    (void)handle;
+    g_stub_dlsym_calls++;
+    if (handle == RTLD_DEFAULT) {
+        g_stub_default_dlsym_calls++;
+    }
     if (!g_stub_symbols_available || symbol == NULL) {
         return NULL;
     }

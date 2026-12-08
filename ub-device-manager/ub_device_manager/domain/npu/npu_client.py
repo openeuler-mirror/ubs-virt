@@ -20,8 +20,6 @@ from typing import Any, List, Optional
 from loguru import logger
 from pydantic import BaseModel, Field, constr
 
-
-
 from ub_device_manager.common.wrapper import try_catch_log
 
 
@@ -72,7 +70,8 @@ class AllocDevicesParams(BaseModel):
     upi: constr(min_length=1, max_length=64) = Field(
         ..., description='User isolation identifier', examples=['0x000f']
     )
-    bus_guid: str = Field('', description='Existing bus instance GUID; pass an empty string to create a new bus instance.')
+    bus_guid: str = Field('',
+                          description='Existing bus instance GUID; pass an empty string to create a new bus instance.')
     device_list: List[DeviceRef] = Field(..., min_length=1, description='List of UB devices to allocate.')
 
 
@@ -91,8 +90,71 @@ HINICADM_PATH = "/usr/sbin/hinicadm5"
 NIC_COMMAND_TIMEOUT = 30
 SAFE_INTERFACE_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 SAFE_FUNCTION_ID = re.compile(r"^[0-9]+$")
-SAFE_LOCAL_MAC = re.compile(r"^02(?::[0-9a-fA-F]{2}){5}$")
+SAFE_MAC_ADDRESS = re.compile(r"^[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}$")
+DEFAULT_SVLAN = 1
+SVLAN_MIN = 1
+SVLAN_MAX = 4094
+LOCAL_MAC_PREFIX = "02"
 
+
+def normalize_mac_address(mac: str) -> str:
+    """Validate a unicast MAC address and return it in lower-case form."""
+    if not isinstance(mac, str) or not SAFE_MAC_ADDRESS.fullmatch(mac):
+        raise ValueError(f"Invalid MAC address: {mac!r}.")
+    octets = [int(part, 16) for part in mac.split(":")]
+    if octets[0] & 0x01:
+        raise ValueError(f"MAC address must be unicast: {mac}.")
+    if not any(octets):
+        raise ValueError(f"MAC address must not be all zeros: {mac}.")
+    return mac.lower()
+
+
+def generate_local_mac() -> str:
+    """Generate a random locally administered unicast MAC address."""
+    octets = [secrets.randbits(8) for _ in range(5)]
+    return LOCAL_MAC_PREFIX + "".join(f":{octet:02x}" for octet in octets)
+
+
+def generate_mac_list(count: int) -> list[str]:
+    """Generate ``count`` distinct random locally administered MAC addresses."""
+    macs: list[str] = []
+    while len(macs) < count:
+        mac = generate_local_mac()
+        if mac not in macs:
+            macs.append(mac)
+    return macs
+
+
+def normalize_svlan(svlan: Optional[int]) -> int:
+    """Return the effective SVLAN, defaulting to 1 when the request omits it."""
+    if svlan is None:
+        return DEFAULT_SVLAN
+    if isinstance(svlan, bool) or not isinstance(svlan, int):
+        raise ValueError(f"Invalid SVLAN: {svlan!r}.")
+    if not SVLAN_MIN <= svlan <= SVLAN_MAX:
+        raise ValueError(f"SVLAN must be in range {SVLAN_MIN}~{SVLAN_MAX}, got {svlan}.")
+    return svlan
+
+
+def build_mac_list(mac_list: Optional[List[str]], count: int) -> list[str]:
+    """Validate the requested MAC list or generate one random MAC address per VFE.
+
+    ``None`` means "not provided" and is filled with generated addresses; an explicit empty list
+    is an invalid request and is rejected before any VFE is touched.
+    """
+    if mac_list is None:
+        return generate_mac_list(count)
+    macs = list(mac_list)
+    if not macs:
+        raise ValueError("MAC address list must not be empty.")
+    if len(macs) != count:
+        raise ValueError(
+            f"MAC address count {len(macs)} does not match NIC pair count {count}."
+        )
+    macs = [normalize_mac_address(mac) for mac in macs]
+    if len(set(macs)) != len(macs):
+        raise ValueError("MAC addresses must be unique.")
+    return macs
 
 _ubse_log_registered = False
 
@@ -159,11 +221,19 @@ class NpuClient:
         return matches[0]
 
     @staticmethod
-    def _run_nic_command(interface: str, function_id: str, option: str, value: str | None = None) -> None:
+    def _run_nic_command(interface: str, function_id: str, option: str, value: Optional[str] = None) -> None:
         if not SAFE_INTERFACE_NAME.fullmatch(interface) or not SAFE_FUNCTION_ID.fullmatch(function_id):
             raise ValueError("Invalid NIC interface or VFE function ID.")
-        if not ((option == "-m" and value is not None and SAFE_LOCAL_MAC.fullmatch(value)) or
-                (option == "-c" and value is None)):
+        if option == "-m":
+            if value is None:
+                raise ValueError("Invalid NIC vfconfig operation or value.")
+            value = normalize_mac_address(value)
+        elif option == "-s":
+            try:
+                value = str(normalize_svlan(int(value)))
+            except (TypeError, ValueError):
+                raise ValueError("Invalid NIC vfconfig operation or value.") from None
+        elif option != "-c" or value is not None:
             raise ValueError("Invalid NIC vfconfig operation or value.")
         command = ["/usr/bin/sudo", "-n", HINICADM_PATH,
                    "vfconfig", "-i", interface, "-f", function_id, option]
@@ -179,6 +249,12 @@ class NpuClient:
                 "exit_code={}, stdout={!r}, stderr={!r}.",
                 interface, function_id, value, result.returncode, result.stdout, result.stderr,
             )
+        elif option == "-s":
+            logger.info(
+                "VF SVLAN configuration command succeeded: interface={}, function_id={}, vlan={}, "
+                "exit_code={}, stdout={!r}, stderr={!r}.",
+                interface, function_id, value, result.returncode, result.stdout, result.stderr,
+            )
         else:
             logger.info(
                 "VF MAC/SVLAN clear command succeeded: interface={}, function_id={}, "
@@ -187,28 +263,34 @@ class NpuClient:
             )
 
     @classmethod
-    async def configure_nics(cls, pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
-        """Set a random locally administered MAC for each selected VF."""
+    async def configure_nics(cls, pairs: list[tuple[str, str]], mac_list: Optional[List[str]] = None,
+                             svlan: Optional[int] = None) -> list[tuple[str, str]]:
+        """Set the requested MAC and SVLAN for each selected VF.
+
+        ``mac_list`` holds one MAC address per PFE/VFE pair and is matched by position: the first
+        address is written to the first pair, the second to the second pair, and so on. When it is
+        omitted a random locally administered MAC address is generated per pair. ``svlan`` applies
+        to every pair and defaults to 1 when omitted.
+        """
+        macs = build_mac_list(mac_list, len(pairs))
+        vlan = str(normalize_svlan(svlan))
+        logger.info("Configuring NIC VFEs: pfe pairs={}, mac_list={}, svlan={}", pairs, macs, vlan)
         configured = []
-        used_macs = set()
         pfe_guid = None
         function_id = None
         interface = None
         step = "resolve interface"
         try:
-            for pfe_guid, function_id in pairs:
+            for (pfe_guid, function_id), mac in zip(pairs, macs):
                 interface = None
                 step = "resolve interface"
                 interface = await asyncio.to_thread(cls._find_interface, pfe_guid)
-                step = "generate MAC"
-                while True:
-                    mac = "02:" + ":".join(f"{byte:02x}" for byte in secrets.token_bytes(5))
-                    if mac not in used_macs:
-                        used_macs.add(mac)
-                        break
                 step = "set MAC"
                 await asyncio.to_thread(cls._run_nic_command, interface, function_id, "-m", mac)
+                # Track the VF as soon as its MAC is written so an SVLAN failure clears it too.
                 configured.append((interface, function_id))
+                step = "set SVLAN"
+                await asyncio.to_thread(cls._run_nic_command, interface, function_id, "-s", vlan)
             return configured
         except BaseException as exc:
             logger.error(
@@ -272,4 +354,3 @@ class NpuClient:
             bus_instance_guid=bus_instance_guid,
             device_list=device_list,
         )
-

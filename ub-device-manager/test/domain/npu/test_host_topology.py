@@ -259,7 +259,8 @@ def test_http_creation_uses_fe_numa_but_passes_through_vfe_guids(environment):
         with TestClient(create_app(), raise_server_exceptions=False) as client:
             response = client.post('/vm/create', json={
                 'upi': '0x1', 'xml_text': xml, 'npu_count': 1,
-                'need_nic': True, 'affinity_policy': 'required',
+                'need_nic': True, 'mac_list': ['02:00:00:00:00:01'],
+                'affinity_policy': 'required',
             })
     assert response.status_code == 200, response.text
     assert allocate.call_args.kwargs['device_list'] == [

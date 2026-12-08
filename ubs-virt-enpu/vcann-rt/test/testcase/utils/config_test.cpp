@@ -179,6 +179,36 @@ TEST_F(ConfigTest, LoadConfigQuotaOnlyCompletesRequestLimit)
     ASSERT_EQ(load_config(MOCK_NPU_CONFIG_PATH), ENPU_SUCCESS);
 }
 
+TEST_F(ConfigTest, LoadConfigRejectsNegativeRequestAndLimitEvenWithLegacyQuota)
+{
+    const char *path = "../__build/negative_memory.config";
+    const char *baseConfig = "physical-npu-id=0\n"
+                             "virtual-npu-id=0\n"
+                             "aicore-quota=50\n"
+                             "memory-quota=32768\n"
+                             "scheduling-policy=1\n"
+                             "shm-id=14422CC3-2040D918-27A73226-80B40A0A-BB100003\n";
+    const struct {
+        const char *quotas;
+        int expected;
+    } cases[] = {
+        {"memory-request=10240\nmemory-limit=10240\n", ENPU_SUCCESS},
+        {"memory-request=-2\nmemory-limit=-2\n", ENPU_FAIL},
+    };
+
+    for (const auto &testCase : cases) {
+        FILE *f = fopen(path, "w");
+        ASSERT_NE(f, nullptr);
+        EXPECT_GE(fputs(baseConfig, f), 0);
+        EXPECT_GE(fputs(testCase.quotas, f), 0);
+        ASSERT_EQ(fclose(f), 0);
+
+        EXPECT_EQ(load_config(path), testCase.expected);
+    }
+    remove(path);
+    ASSERT_EQ(load_config(MOCK_NPU_CONFIG_PATH), ENPU_SUCCESS);
+}
+
 TEST_F(ConfigTest, LoadConfigHighPriorityRejectsIncorrectComputeSettings)
 {
     const char *path = "../__build/high_priority.config";

@@ -462,6 +462,12 @@ ubdmctl npu list
 --need_nic true
 ```
 
+省略 `--mac_list` 时，服务端会为每张配套 VFE 随机生成 MAC 地址（显式传空数组会被拒绝，返回 422）；`--svlan` 省略时默认 1，也可显式指定 MAC 与 SVLAN：
+
+```text
+--need_nic true --mac_list 02:00:00:00:00:01,02:00:00:00:00:02 --svlan 1
+```
+
 ## 7. 验证创建结果
 
 请按以下步骤执行：

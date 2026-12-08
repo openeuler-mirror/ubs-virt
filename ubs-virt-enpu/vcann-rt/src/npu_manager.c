@@ -442,27 +442,29 @@ void __enpu_global_init_post(void)
 {
     size_t freeSize = 0;
     size_t totalSize = 0;
-    size_t appliedSize = get_mem_request_quota();
+    size_t requestSize = get_mem_request_quota();
+    size_t limitSize = get_mem_limit_quota();
     aclError ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMemGetInfoEx, RT_MEMORYINFO_HBM, &freeSize, &totalSize);
-    LOG_DEBUG("Call rtMemGetInfoEx return:%d, free HBM size:%zu, total HBM size:%zu, user applied HBM size:%zu.", ret,
-              freeSize, totalSize, appliedSize);
-    CHECK_COND_LOG_((ret != RT_ERROR_NONE), "Get avaliable HBM size failed! ret:%d, freeSize:%zu, totalSize:%zu.", ret,
-                    freeSize, totalSize);
-    if (appliedSize > totalSize) {
-        LOG_WARN("User request HBM size:%zd is bigger than total HBM size:%zd, now set mem_request_quota to %zd.",
-                 appliedSize, totalSize, totalSize);
-
-        shm_state_t *state = get_shm_state();
-        if (state == NULL) {
+    LOG_DEBUG("Call rtMemGetInfoEx return:%d, free HBM size:%zu, total HBM size:%zu, request:%zu, limit:%zu.", ret,
+              freeSize, totalSize, requestSize, limitSize);
+    if (ret != RT_ERROR_NONE) {
+        LOG_ERROR("Get available HBM size failed: ret:%d.", ret);
+    } else if (requestSize > totalSize || limitSize > totalSize) {
+        if (get_shm_state() != NULL) {
+            LOG_WARN("Configured HBM request: %zu or limit: %zu exceeds total HBM: %zu; shared quotas are unchanged.",
+                     requestSize, limitSize, totalSize);
+        } else if (limitSize > totalSize) {
+            LOG_WARN("Configured HBM limit:%zu exceeds total HBM:%zu; capping local HBM limit.", limitSize, totalSize);
             set_mem_limit_quota(totalSize);
+        } else {
+            LOG_WARN("Configured HBM request:%zu exceeds total HBM:%zu.", requestSize, totalSize);
         }
     }
 
     swap_monitor_thread_t **monitor_thread = swap_monitor_get_thread();
     if (*monitor_thread != NULL) {
         int ret = swap_monitor_thread_start(*monitor_thread);
-        if (ret != ENPU_SUCCESS) {
-            swap_monitor_thread_destroy(*monitor_thread);
+        if (ret != ENPU_SUCCESS && swap_monitor_thread_destroy(*monitor_thread) == ENPU_SUCCESS) {
             *monitor_thread = NULL;
         }
     } else {

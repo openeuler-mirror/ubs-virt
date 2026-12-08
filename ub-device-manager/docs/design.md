@@ -201,6 +201,8 @@ XML 配置示例见 [CLI 使用指导](./cli_userguide.md#可选内存亲和策�
 
 这些字段组合成 `BindNpuDeviceResult`，供 XML 构建和异常补偿使用。
 
+独立的 `/npu/bind` 路由在绑定成功后继续执行 `ConfigureNpuNicTask`：`need_nic=true` 时按 NPU 顺序把 MAC 写入配套 NIC_VFE（`mac_list` 省略时为每张 VFE 随机生成一个 `02` 开头的本地管理 MAC，显式空列表会在请求模型与任务校验阶段被拒绝，不会走到设备分配），并设置 SVLAN（`svlan` 省略时默认 1，范围 1～4094）。写入失败时清除已经写入的 VFE 配置，释放本次绑定的设备，返回 549。该任务在检测到 `CREATE_VM_REQUEST_CONTEXT_KEY` 时跳过，`/vm/create` 的 VFE 配置仍由 `BuildAndStartVmTask` 在启动虚机前执行，避免同一请求重复配置。
+
 ## 5. 绑定结果如何转换为 XML
 
 `VmXmlBuilder` 使用用户的基础 XML、`BindNpuDeviceResult` 和宿主机 `SmbiosType131` 生成最终 domain XML。用户已有的普通虚拟机配置作为基础保留，组件补充 UB 直通和服务器类型信息。
@@ -256,7 +258,9 @@ flowchart TD
     E --> F[BuildAndStartVmTask]
 ```
 
-`PrepareVmXmlTask` 校验请求和基础 XML 的大小、`domain` 根节点，并拒绝预先包含 UB controller、UB hostdev 或 `ubmem_vmmu` 的输入；启用亲和策略时还解析大页和内存绑定。请求 NPU 时，先读取 Type 131，再在绑定锁内查询库存、选择设备并调用 UBSE。锁释放后生成直通 XML，`VMClient` 通过本地 `qemu:///system` 定义并启动虚拟机。生成 XML 时保留用户原有的 CPU 和内存绑定。
+`PrepareVmXmlTask` 校验请求和基础 XML 的大小、`domain` 根节点，并拒绝预先包含 UB controller、UB hostdev 或 `ubmem_vmmu` 的输入；启用亲和策略时还解析大页和内存绑定。请求 `need_nic=true` 时必须同时请求 NPU；`mac_list` 可省略（此时服务端为每张配套 VFE 随机生成 MAC），提供时数量等于 NPU 数量、地址为单播 MAC 且不重复，请求模型以 `conlist(str, min_length=1)` 在接口层拒绝显式空数组（422），任务层再按“`None` 才随机生成、空列表报错”处理；`svlan` 可省略，默认 1，请求模型以 `conint(ge=1, le=4094)` 在接口层校验，越界返回 422，任务层再做一次范围保护。请求 NPU 时，先读取 Type 131，再在绑定锁内查询库存、选择设备并调用 UBSE。锁释放后，先按 NPU 顺序为选中的配套 NIC_VFE 配置 MAC 和 SVLAN，再生成直通 XML，`VMClient` 通过本地 `qemu:///system` 定义并启动虚拟机。生成 XML 时保留用户原有的 CPU 和内存绑定。
+
+配套网卡配置由 `NpuClient.configure_nics` 完成：按 PFE GUID 找到宿主网口，对该网口的 VFE 函数执行 `sudo -n /usr/sbin/hinicadm5 vfconfig -i <eth> -f <vfe> -m <mac>` 写入 MAC，再执行 `... -s <svlan>` 设置 SVLAN。`mac_list` 与 NPU 顺序一一对应，即第 N 个地址写给第 N 张 NPU 的 VFE；`mac_list` 省略时由 `generate_mac_list` 生成，显式空列表在参数校验阶段被拒绝，`configure_nics` 也会再次拒绝空列表。命令参数经过白名单校验（MAC 必须是单播、SVLAN 必须在 1～4094）并带超时，避免把请求内容当作任意命令执行。
 
 不请求 NPU 时跳过 Type 131 和设备绑定，按基础 XML 创建普通虚拟机。
 
@@ -276,6 +280,7 @@ flowchart TD
 | `alloc_devices()` 抛出异常 | 异常向上反馈；UBDM 没有在此分支额外执行库存核对或释放。 |
 | 分配成功，但 `query_uba_tid_size()` 失败 | `NpuClient.bind_devices()` 使用分配所得 GUID 和设备列表调用 `free_devices()`，随后抛出异常。 |
 | 绑定后的 XML 构建失败 | `BuildAndStartVmTask` 尝试释放本次绑定设备，再向上抛出错误。 |
+| NIC VFE 配置 MAC 或 SVLAN 失败 | 对已经写入配置的 VFE 执行 `... -c` 清除，再释放本次绑定设备，返回 549。 |
 | libvirt 已定义虚拟机，但启动失败 | `VMClient` 尝试用 `VIR_DOMAIN_UNDEFINE_NVRAM` 取消定义；外层创建任务再尝试释放设备。 |
 | 创建阶段释放设备也失败 | 记录释放失败日志；`BuildAndStartVmTask` 保留其捕获的原始创建异常。资源状态需进一步核查。 |
 

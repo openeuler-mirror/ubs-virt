@@ -16,6 +16,7 @@
 #include <runtime/rt.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include "runtime_hook.h"
 #include "shm_manager.h"
 
@@ -109,6 +110,31 @@ const char *lock_path()
  * 能 unlink 掉 memctl.lock 另建一个, 破坏 guard_memory 的跨进程互斥.  */
 #define FILE_LOCK_DIR_MODE (S_IRWXU | S_IRGRP | S_IXGRP)
 
+static int check_lock_directory(const char *path)
+{
+    struct stat st;
+    if (lstat(path, &st) != 0) {
+        return ENPU_FAIL;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        errno = ENOTDIR;
+        return ENPU_FAIL;
+    }
+    if ((st.st_uid != 0 && st.st_uid != geteuid()) || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+        errno = EACCES;
+        return ENPU_FAIL;
+    }
+    return ENPU_SUCCESS;
+}
+
+static int mkdir_lock_directory(const char *path, mode_t mode)
+{
+    if (mkdir(path, mode) == 0) {
+        return ENPU_SUCCESS;
+    }
+    return errno == EEXIST ? check_lock_directory(path) : ENPU_FAIL;
+}
+
 static int mkdir_recursive(const char *path, mode_t mode)
 {
     char tmp[FILE_PATH_LEN];
@@ -123,19 +149,19 @@ static int mkdir_recursive(const char *path, mode_t mode)
         tmp[len - 1] = '\0';
     }
 
+    if (tmp[0] == '/' && check_lock_directory("/") != ENPU_SUCCESS) {
+        return ENPU_FAIL;
+    }
     for (char *p = tmp + 1; *p != '\0'; p++) {
         if (*p == '/') {
             *p = '\0';
-            if (mkdir(tmp, mode) != 0 && errno != EEXIST) {
+            if (mkdir_lock_directory(tmp, mode) != ENPU_SUCCESS) {
                 return ENPU_FAIL;
             }
             *p = '/';
         }
     }
-    if (mkdir(tmp, mode) != 0 && errno != EEXIST) {
-        return ENPU_FAIL;
-    }
-    return ENPU_SUCCESS;
+    return mkdir_lock_directory(tmp, mode);
 }
 
 int create_file_lock_base_dir()

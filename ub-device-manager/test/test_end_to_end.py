@@ -220,16 +220,45 @@ class TestVmCreateFlow:
                           return_value=[("eth0", "1")]) as mock_configure:
             response = client.post(
                 "/vm/create",
-                json={"upi": "0x1", "xml_text": VM_XML, "npu_count": 1, "need_nic": True},
+                json={
+                    "upi": "0x1", "xml_text": VM_XML, "npu_count": 1, "need_nic": True,
+                    "mac_list": ["02:00:00:00:00:01"],
+                },
             )
 
         assert response.status_code == 200
         mock_h2n.assert_awaited_once_with(["guid-2-1"])
-        mock_configure.assert_awaited_once_with([("guid-2-1", "1")])
+        mock_configure.assert_awaited_once_with(
+            [("guid-2-1", "1")], ["02:00:00:00:00:01"], svlan=None)
         assert mock_alloc.call_args.kwargs["device_list"] == [
             {"device_id": "0-1", "device_type": "NPU"},
             {"device_id": "1-1", "device_type": "NIC_VFE"},
         ]
+
+    @pytest.mark.parametrize("svlan", [0, 4095])
+    async def test_create_vm_rejects_svlan_out_of_range(self, svlan, client):
+        response = client.post(
+            "/vm/create",
+            json={
+                "upi": "0x1", "xml_text": VM_XML, "npu_count": 1, "need_nic": True,
+                "svlan": svlan,
+            },
+        )
+
+        assert response.status_code == 422
+        assert "svlan" in response.text
+
+    async def test_create_vm_rejects_empty_mac_list(self, client):
+        response = client.post(
+            "/vm/create",
+            json={
+                "upi": "0x1", "xml_text": VM_XML, "npu_count": 1, "need_nic": True,
+                "mac_list": [],
+            },
+        )
+
+        assert response.status_code == 422
+        assert "mac_list" in response.text
 
 
 # ---------------------------------------------------------------------------
@@ -309,6 +338,114 @@ class TestNpuEndpointsFlow:
         assert body["bus_guid"] == "bus-1"
         assert (body["tid"], body["uba"], body["size"]) == (11, 22, 33)
         assert body["devices"][0]["id"] == "1-1"
+
+    @pytest.mark.parametrize("svlan", [0, 4095])
+    async def test_bind_npu_rejects_svlan_out_of_range(self, svlan, client):
+        response = client.post(
+            "/npu/bind",
+            json={"upi": "0x1", "count": 1, "need_nic": True, "svlan": svlan},
+        )
+
+        assert response.status_code == 422
+        assert "svlan" in response.text
+
+    async def test_bind_npu_rejects_empty_mac_list(self, client):
+        response = client.post(
+            "/npu/bind",
+            json={"upi": "0x1", "count": 1, "need_nic": True, "mac_list": []},
+        )
+
+        assert response.status_code == 422
+        assert "mac_list" in response.text
+
+    @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
+    @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-1", None))
+    @patch("ubse.ubs_engine_npu.get_host_ub_devices")
+    async def test_bind_npu_with_mac_list_configures_vfes(self, mock_get, mock_alloc, mock_query, client):
+        mock_get.return_value = [
+            FakeUbseDevice("NPU", "0-1", "guid-0-1", affinity_devs=[
+                AffinityDeviceInfo(device_id="2-1", device_type="NIC_PFE"),
+                AffinityDeviceInfo(device_id="1-1", device_type="NIC_VFE"),
+            ]),
+            FakeUbseDevice("NIC_PFE", "2-1", "guid-2-1"),
+            FakeUbseDevice("NIC_VFE", "1-1", "guid-1-1"),
+        ]
+
+        with patch("ubse.ubs_engine_npu.get_product_type", return_value=0), \
+             patch.object(NpuClient, "configure_nics", new_callable=AsyncMock,
+                          return_value=[("eth0", "1")]) as mock_configure:
+            response = client.post(
+                "/npu/bind",
+                json={"upi": "0x1", "count": 1, "need_nic": True,
+                      "mac_list": ["02:00:00:00:00:01"]},
+            )
+
+        assert response.status_code == 200
+        mock_configure.assert_awaited_once_with(
+            [("guid-2-1", "1")], ["02:00:00:00:00:01"], svlan=None)
+
+    @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
+    @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-1", None))
+    @patch("ubse.ubs_engine_npu.get_host_ub_devices")
+    async def test_bind_npu_generates_mac_list_when_omitted(self, mock_get, mock_alloc, mock_query, client):
+        mock_get.return_value = [
+            FakeUbseDevice("NPU", "0-1", "guid-0-1", affinity_devs=[
+                AffinityDeviceInfo(device_id="2-1", device_type="NIC_PFE"),
+                AffinityDeviceInfo(device_id="1-1", device_type="NIC_VFE"),
+            ]),
+            FakeUbseDevice("NIC_PFE", "2-1", "guid-2-1"),
+            FakeUbseDevice("NIC_VFE", "1-1", "guid-1-1"),
+        ]
+
+        with patch("ubse.ubs_engine_npu.get_product_type", return_value=0), \
+             patch.object(NpuClient, "configure_nics", new_callable=AsyncMock,
+                          return_value=[("eth0", "1")]) as mock_configure:
+            response = client.post(
+                "/npu/bind",
+                json={"upi": "0x1", "count": 1, "need_nic": True, "svlan": 300},
+            )
+
+        assert response.status_code == 200
+        pairs, macs = mock_configure.await_args.args
+        assert pairs == [("guid-2-1", "1")]
+        assert len(macs) == 1
+        assert macs[0].startswith("02:")
+        assert mock_configure.await_args.kwargs["svlan"] == 300
+
+    @patch("ubse.ubs_engine_npu.free_devices")
+    @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
+    @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-1", None))
+    @patch("ubse.ubs_engine_npu.get_host_ub_devices")
+    async def test_bind_npu_releases_devices_when_nic_configuration_fails(
+        self, mock_get, mock_alloc, mock_query, mock_free, client
+    ):
+        mock_get.return_value = [
+            FakeUbseDevice("NPU", "0-1", "guid-0-1", affinity_devs=[
+                AffinityDeviceInfo(device_id="2-1", device_type="NIC_PFE"),
+                AffinityDeviceInfo(device_id="1-1", device_type="NIC_VFE"),
+            ]),
+            FakeUbseDevice("NIC_PFE", "2-1", "guid-2-1"),
+            FakeUbseDevice("NIC_VFE", "1-1", "guid-1-1"),
+        ]
+
+        with patch("ubse.ubs_engine_npu.get_product_type", return_value=0), \
+             patch.object(NpuClient, "configure_nics", new_callable=AsyncMock,
+                          side_effect=RuntimeError("hinicadm failed")):
+            response = client.post(
+                "/npu/bind",
+                json={"upi": "0x1", "count": 1, "need_nic": True,
+                      "mac_list": ["02:00:00:00:00:01"]},
+            )
+
+        assert response.status_code == 549
+        assert "hinicadm failed." in response.text
+        mock_free.assert_called_once_with(
+            bus_instance_guid="bus-1",
+            device_list=[
+                {"device_id": "0-1", "device_type": "NPU"},
+                {"device_id": "1-1", "device_type": "NIC_VFE"},
+            ],
+        )
 
     @patch("ubse.ubs_engine_npu.free_devices")
     @patch("ubse.ubs_engine_npu.get_host_ub_devices")

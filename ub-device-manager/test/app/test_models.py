@@ -57,8 +57,28 @@ class TestCreateVmRequest:
         request = CreateVmRequest(upi="0x1")
         assert request.xml_text is None
         assert request.need_nic is False
+        assert request.mac_list is None
+        assert request.svlan is None
         assert request.npu_ids is None
         assert request.npu_count is None
+
+    @pytest.mark.parametrize("svlan", [1, 100, 4094])
+    async def test_accepts_svlan(self, svlan):
+        assert CreateVmRequest(upi="0x1", svlan=svlan).svlan == svlan
+
+    @pytest.mark.parametrize("svlan", [0, -1, 4095, 65535])
+    async def test_rejects_out_of_range_svlan(self, svlan):
+        with pytest.raises(ValidationError):
+            CreateVmRequest(upi="0x1", svlan=svlan)
+
+    async def test_accepts_mac_list(self):
+        mac_list = ["02:00:00:00:00:01", "02:00:00:00:00:02"]
+        request = CreateVmRequest(upi="0x1", npu_count=2, need_nic=True, mac_list=mac_list)
+        assert request.mac_list == mac_list
+
+    async def test_rejects_empty_mac_list(self):
+        with pytest.raises(ValidationError):
+            CreateVmRequest(upi="0x1", npu_count=1, need_nic=True, mac_list=[])
 
 
 class TestBindNpuDeviceRequest:
@@ -67,6 +87,26 @@ class TestBindNpuDeviceRequest:
         assert request.ids is None
         assert request.count is None
         assert request.need_nic is False
+        assert request.mac_list is None
+        assert request.svlan is None
+
+    async def test_accepts_mac_list(self):
+        request = BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True,
+                                       mac_list=["02:00:00:00:00:01"])
+        assert request.mac_list == ["02:00:00:00:00:01"]
+
+    async def test_rejects_empty_mac_list(self):
+        with pytest.raises(ValidationError):
+            BindNpuDeviceRequest(upi="0x1", count=1, need_nic=True, mac_list=[])
+
+    @pytest.mark.parametrize("svlan", [1, 300, 4094])
+    async def test_accepts_svlan(self, svlan):
+        assert BindNpuDeviceRequest(upi="0x1", svlan=svlan).svlan == svlan
+
+    @pytest.mark.parametrize("svlan", [0, -1, 4095, 65535])
+    async def test_rejects_out_of_range_svlan(self, svlan):
+        with pytest.raises(ValidationError):
+            BindNpuDeviceRequest(upi="0x1", svlan=svlan)
 
     @pytest.mark.parametrize("count", [1, 2, 4, 8])
     async def test_accepts_supported_counts(self, count):

@@ -74,7 +74,7 @@ npu-smi set -t device-share-cfg-recover -d ${value}
 
 ```bash
 git clone https://gitcode.com/openeuler/ubs-virt.git
-cd ubs-virt-enpu/mcs
+cd ubs-virt/ubs-virt-enpu/mcs
 ```
 
 ### 源码目录结构

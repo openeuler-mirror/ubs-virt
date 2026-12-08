@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -47,6 +48,7 @@ static void mcs_ns_sleep(uint64_t ns)
 static void mcs_shared_state_init(mcs_shared_state_t *state)
 {
     (void)memset(state, 0, sizeof(*state));
+    __atomic_store_n(&state->magic_number, MCS_MAGIC_INITIALIZING, __ATOMIC_RELAXED);
     pthread_mutexattr_t attr;
     pthread_mutexattr_init(&attr);
     pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
@@ -65,53 +67,44 @@ int mcs_shm_init(const char *shm_id, mcs_shared_state_t **out_state)
     if (fd == -1) {
         return -1;
     }
-
-    struct stat st;
-    if (fstat(fd, &st) != 0) {
+    if (flock(fd, LOCK_EX) != 0) {
         close(fd);
         return -1;
     }
+
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        goto fail;
+    }
     if (st.st_size >= 0 && (size_t)st.st_size < sizeof(mcs_shared_state_t)) {
         if (ftruncate(fd, (off_t)sizeof(mcs_shared_state_t)) == -1) {
-            close(fd);
-            return -1;
+            goto fail;
         }
     }
 
     void *addr = mmap(NULL, sizeof(mcs_shared_state_t), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    close(fd);
-
     if (addr == MAP_FAILED) {
-        return -1;
+        goto fail;
     }
 
     mcs_shared_state_t *state = (mcs_shared_state_t *)addr;
 
-    /* Claim first-init rights with an atomic CAS on magic_number. The mutex
-     * cannot be used here: on a fresh shm page it is still all-zero, i.e. a
-     * never-initialized process-private mutex — locking it cross-process
-     * deadlocks (the private futex is never woken), and a racy re-init would
-     * memset state that other processes are already using. The winner
-     * initializes, then publishes with a release store; losers spin on magic. */
-    uint32_t observed = __atomic_load_n(&state->magic_number, __ATOMIC_ACQUIRE);
-    while (observed != MCS_MAGIC_INITIALIZED) {
-        if (observed != MCS_MAGIC_INITIALIZING) {
-            uint32_t expected = observed;
-            if (__atomic_compare_exchange_n(&state->magic_number, &expected, MCS_MAGIC_INITIALIZING, false,
-                                            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-                mcs_shared_state_init(state);
-                __atomic_store_n(&state->magic_number, MCS_MAGIC_INITIALIZED, __ATOMIC_RELEASE);
-                break;
-            }
-            observed = expected;
-        } else {
-            mcs_ns_sleep(MCS_WAIT_SLEEP_NS);
-            observed = __atomic_load_n(&state->magic_number, __ATOMIC_ACQUIRE);
-        }
+    /* The kernel releases this lock if the initializer exits. Once a caller
+     * holds it, INITIALIZING can only be leftover from interrupted init. */
+    if (__atomic_load_n(&state->magic_number, __ATOMIC_ACQUIRE) != MCS_MAGIC_INITIALIZED) {
+        mcs_shared_state_init(state);
+        __atomic_store_n(&state->magic_number, MCS_MAGIC_INITIALIZED, __ATOMIC_RELEASE);
     }
 
+    (void)flock(fd, LOCK_UN);
+    close(fd);
     *out_state = state;
     return 0;
+
+fail:
+    (void)flock(fd, LOCK_UN);
+    close(fd);
+    return -1;
 }
 
 void mcs_shm_cleanup(const char *shm_id, mcs_shared_state_t *state)

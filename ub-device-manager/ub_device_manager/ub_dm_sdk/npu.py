@@ -35,6 +35,9 @@ def bind_npu_device(
     count: Optional[int] = None,
     need_nic: bool = False,
     client: Optional[UbDeviceManagerClient] = None,
+    *,
+    mac_list: Optional[list[str]] = None,
+    svlan: Optional[int] = None,
 ) -> Tuple[int, int, int, str, list[BoundUbDevice]]:
     """
     Bind NPU devices.
@@ -44,12 +47,18 @@ def bind_npu_device(
         ids: Explicit NPU device IDs, mutually exclusive with count; only 1, 2, 4, or 8 IDs are allowed.
         count: Number of free NPUs to select automatically, mutually exclusive with ids; only 1, 2, 4, or 8 are allowed.
         need_nic: Whether to automatically select affinity NIC devices for the NPUs.
+        client: Client object.
+        mac_list: MAC address for each NPU's NIC VFE, matched by NPU order. When omitted, a random
+            locally administered address is generated for each NPU. When provided, the count must
+            equal the NPU count and the addresses must be unique.
+        svlan: SVLAN written to every selected NIC VFE, from 1 to 4094. Defaults to 1 when omitted.
 
     Return:
         Tuple[int, int, int, str, list[BoundUbDevice]]: tid, uba, size, bus_guid,
         Bound devices, each with id, guid, and type; includes affinity NICs when need_nic is true.
     """
-    request = BindNpuDeviceRequest(upi=upi, ids=ids, count=count, need_nic=need_nic)
+    request = BindNpuDeviceRequest(upi=upi, ids=ids, count=count, need_nic=need_nic,
+                                   mac_list=mac_list, svlan=svlan)
     sdk_client = client or UbDeviceManagerClient()
     response = sdk_client.post("/npu/bind", json=request.model_dump(exclude_none=True)) or {}
     devices = [BoundUbDevice.model_validate(device) for device in response.get("devices", [])]
