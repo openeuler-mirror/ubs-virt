@@ -277,6 +277,22 @@ int swap_resolver_select_candidate_from_list(swap_resolver_t *resolver, swap_can
     return ENPU_SUCCESS;
 }
 
+static void rollback_swap_buffers(shm_state_t *state, int phy_id, int vnpu_id, uint64_t allocated_mask)
+{
+    for (int slot = 0; slot < MAX_PROCESSES_PER_VNPU; slot++) {
+        if ((allocated_mask >> slot) & 1ULL) {
+            int ret = shm_free_per_process(state, vnpu_id, slot);
+            if (ret != ENPU_SUCCESS) {
+                LOG_ERROR("Swap buffer rollback failed: phy_id=%d, vnpu_id=%d, slot=%d, ret=%d", phy_id, vnpu_id, slot,
+                          ret);
+                continue;
+            }
+            LOG_WARN("swap_resolver_write_swap_command: rollback slot=%d for phy_id=%d, vnpu_id=%d", slot, phy_id,
+                     vnpu_id);
+        }
+    }
+}
+
 int swap_resolver_write_swap_command(swap_resolver_t *resolver, int phy_id, const char *pod_uid, int vnpu_id,
                                      int action, uint8_t to_swap_out)
 {
@@ -295,8 +311,10 @@ int swap_resolver_write_swap_command(swap_resolver_t *resolver, int phy_id, cons
         return ENPU_FAIL;
     }
 
+    shm_state_t *state = NULL;
+    uint64_t allocated_mask = 0;
     if (action == SWAP_ACTION_OUT) {
-        shm_state_t *state = npu_allocator_get_shm_state(resolver->allocator, phy_id);
+        state = npu_allocator_get_shm_state(resolver->allocator, phy_id);
         if (state == NULL) {
             return ENPU_NOT_FOUND;
         }
@@ -339,7 +357,6 @@ int swap_resolver_write_swap_command(swap_resolver_t *resolver, int phy_id, cons
 
         /* 为每个需要换出 (active && !swapped) 的进程精确分配 swap buffer,
          * 直接读取进程级 hbm_used; 用 bitmask 记录本次已分配的槽位, 失败时回滚避免泄漏 */
-        uint64_t allocated_mask = 0;
         for (int i = 0; i < MAX_PROCESSES_PER_VNPU; i++) {
             process_entry_t *pe = &entry->processes[i];
             if (!atomic_load(&pe->active)) {
@@ -363,14 +380,7 @@ int swap_resolver_write_swap_command(swap_resolver_t *resolver, int phy_id, cons
                           "phy_id=%d, vnpu=%d, slot=%d, size=%lu, ret=%d",
                           phy_id, vnpu_id, i, aligned, ret);
 
-                /* 回滚本次已成功分配的槽位, 释放 swap buffer, 避免泄漏 */
-                for (int j = 0; j < MAX_PROCESSES_PER_VNPU; j++) {
-                    if ((allocated_mask >> j) & 1ULL) {
-                        (void)shm_free_per_process(state, vnpu_id, j);
-                        LOG_WARN("swap_resolver_write_swap_command: rollback slot=%d for phy_id=%d, vnpu_id=%d", j,
-                                 phy_id, vnpu_id);
-                    }
-                }
+                rollback_swap_buffers(state, phy_id, vnpu_id, allocated_mask);
                 return ret;
             }
             allocated_mask |= 1ULL << i;
@@ -380,7 +390,11 @@ int swap_resolver_write_swap_command(swap_resolver_t *resolver, int phy_id, cons
         }
     }
 
-    return npu_allocator_write_swap_cmd(resolver->allocator, phy_id, pod_uid, vnpu_id, action, to_swap_out);
+    int ret = npu_allocator_write_swap_cmd(resolver->allocator, phy_id, pod_uid, vnpu_id, action, to_swap_out);
+    if (ret != ENPU_SUCCESS && allocated_mask != 0) {
+        rollback_swap_buffers(state, phy_id, vnpu_id, allocated_mask);
+    }
+    return ret;
 }
 
 int swap_resolver_check_and_swap_in(swap_resolver_t *resolver, int phy_id)

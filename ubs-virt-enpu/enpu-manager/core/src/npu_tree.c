@@ -58,10 +58,17 @@ static npu_node_t *create_node(void)
         return NULL;
     }
 
-    pthread_mutex_init(&node->lock, NULL);
+    int ret = pthread_mutex_init(&node->lock, NULL);
+    if (ret != 0) {
+        LOG_ERROR("[NPU-TREE] Failed to initialize node lock, ret=%d", ret);
+        free(node);
+        return NULL;
+    }
+
     node->children = (npu_node_t **)calloc(MAX_CHILDREN, sizeof(npu_node_t *));
     if (node->children == NULL) {
         LOG_ERROR("[NPU-TREE] Failed to allocate children array");
+        pthread_mutex_destroy(&node->lock);
         free(node);
         return NULL;
     }

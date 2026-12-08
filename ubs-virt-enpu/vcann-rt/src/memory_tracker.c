@@ -529,7 +529,6 @@ int memory_tracker_remove_map_record(memory_tracker_t *tracker, void *ptr)
             last_record->next = record->next;
             free(record);
             record = last_record;
-            pthread_mutex_unlock(&tracker->lock);
             break;
         }
     }
@@ -551,7 +550,6 @@ int memory_tracker_remove_handle_record(memory_tracker_t *tracker, rtDrvMemHandl
             last_record->next = record->next;
             free(record);
             record = last_record;
-            pthread_mutex_unlock(&tracker->lock);
             break;
         }
     }

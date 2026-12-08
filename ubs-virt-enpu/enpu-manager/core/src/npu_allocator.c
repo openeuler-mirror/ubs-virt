@@ -1273,7 +1273,6 @@ int npu_allocator_write_swap_cmd(npu_allocator_t *a, int32_t phy_id, const char 
 
     int ret = shm_manager_write_swap_cmd(a->shm_mgr, phy_id, pod_uid, vnpu_id, action, to_swap_out);
     if (ret != ENPU_SUCCESS) {
-        /* 命令未写入成功时不做任何清理: swap 动作未发生, buffer 状态保持原样, 由调用方决定重试 */
         ERR("shm_manager_write_swap_cmd failed (phy=%d vnpu=%d action=%d): ret=%d", phy_id, vnpu_id, action, ret);
     }
 
