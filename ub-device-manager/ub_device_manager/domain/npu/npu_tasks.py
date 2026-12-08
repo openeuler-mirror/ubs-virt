@@ -38,11 +38,19 @@ from ub_device_manager.exceptions import (
     ResolveNpuDevicesFailed,
     H2NRequirementFailed,
     InvalidBindDeviceRequest,
+    NicConfigurationFailed,
     UnbindDeviceFailed,
     UnbindDeviceNotFound,
     ensure_terminal_period,
 )
-from ub_device_manager.domain.npu.npu_client import AllocDevicesParams, NpuClient
+from ub_device_manager.domain.npu.npu_client import (
+    AllocDevicesParams,
+    NpuClient,
+    generate_mac_list,
+    normalize_mac_address,
+    normalize_svlan,
+    DEFAULT_SVLAN,
+)
 from ub_device_manager.domain.npu.h2n import is_h2n_required
 from ub_device_manager.domain.npu.device_selector import UbDeviceSelector, UbDeviceType
 from ub_device_manager.domain.npu.host_topology import HostTopologyProvider
@@ -99,11 +107,50 @@ class BindNpuDeviceTask(AsyncTask):
             raise InvalidBindDeviceRequest(
                 f"requested device count must be one of 1/2/4/8, got {requested_count}"
             )
+        BindNpuDeviceTask._resolve_nic_options(request, requested_count)
+
+    @staticmethod
+    def _resolve_nic_options(request: BindNpuDeviceRequest, expected_count: int) -> None:
+        """Validate/complete the NIC options before any device is allocated.
+
+        A missing ``mac_list`` is filled with random locally administered addresses and a missing
+        ``svlan`` falls back to the default one. An explicitly empty ``mac_list`` is rejected so the
+        request never reaches the device enable step.
+        """
+        if not request.need_nic:
+            if request.mac_list is not None:
+                raise InvalidBindDeviceRequest("mac_list requires need_nic")
+            if request.svlan is not None:
+                raise InvalidBindDeviceRequest("svlan requires need_nic")
+            return
+        if request.svlan is not None:
+            try:
+                normalize_svlan(request.svlan)
+            except ValueError as exc:
+                raise InvalidBindDeviceRequest(str(exc)) from exc
+        if request.mac_list is None:
+            request.mac_list = generate_mac_list(expected_count)
+            logger.info("No mac_list provided, generated MAC addresses: {}", request.mac_list)
+            return
+        if not request.mac_list:
+            raise InvalidBindDeviceRequest("mac_list must not be empty")
+        if len(request.mac_list) != expected_count:
+            raise InvalidBindDeviceRequest(
+                f"mac_list must contain one MAC address per NPU, "
+                f"expected {expected_count}, got {len(request.mac_list)}"
+            )
+        try:
+            normalized = [normalize_mac_address(mac) for mac in request.mac_list]
+        except ValueError as exc:
+            raise InvalidBindDeviceRequest(str(exc)) from exc
+        if len(set(normalized)) != len(normalized):
+            raise InvalidBindDeviceRequest("mac_list contains duplicated MAC address")
+        request.mac_list = normalized
 
     async def execute(self) -> None:
         request: BindNpuDeviceRequest = self.context.get(BIND_REQUEST_CONTEXT_KEY)
-        logger.debug("Bind NPU request: upi={}, ids={}, count={}, need_nic={}",
-                     request.upi, request.ids, request.count, request.need_nic)
+        logger.info("Bind NPU request: upi={}, ids={}, count={}, need_nic={}, mac_list={}",
+                    request.upi, request.ids, request.count, request.need_nic, request.mac_list)
         self._validate_request(request)
         inventory = await self.npu_client.get_host_ub_devices()
         try:
@@ -117,16 +164,20 @@ class BindNpuDeviceTask(AsyncTask):
                 topology = await asyncio.to_thread(HostTopologyProvider().get_topology, inventory)
                 affinity_args = dict(affinity_policy=policy.value, memory_nodes=memory_affinity.host_nodes,
                                      topology=topology)
-            devices = self.device_selector.resolve_npu_devices(
-                inventory, ids=request.ids, count=request.count,
-                need_nic=request.need_nic, **affinity_args,
-            )
-            if policy is not None:
+                devices = self.device_selector.resolve_npu_devices(
+                    inventory, ids=request.ids, count=request.count,
+                    need_nic=request.need_nic, **affinity_args,
+                )
                 numa_local_npu_ids = [device.id for device in devices if device.type == UbDeviceType.NPU
                                       and topology.npu_to_numa.get(device.id) in memory_affinity.host_nodes]
                 logger.info("NPU memory affinity: policy={}, memory_nodes={}, numa_local_npu_ids={}, selected={}",
                             policy, sorted(memory_affinity.host_nodes), numa_local_npu_ids,
                             [device.id for device in devices if device.type == UbDeviceType.NPU])
+            else:
+                devices = self.device_selector.resolve_npu_devices(
+                    inventory, ids=request.ids, count=request.count,
+                    need_nic=request.need_nic, **affinity_args,
+                )
             nic_pairs = self.device_selector.resolve_nic_pairs(inventory, devices)
         except ValueError as exc:
             raise ResolveNpuDevicesFailed(str(exc)) from exc
@@ -155,6 +206,54 @@ class BindNpuDeviceTask(AsyncTask):
                                                                           devices],
                                                                       ))
         logger.info("Bind UB devices finished, devices: {}, bus_guid: {}", device_list, bus_guid)
+
+
+class ConfigureNpuNicTask(AsyncTask):
+    """Write the requested MAC and SVLAN to the NIC VFEs selected by a standalone bind request.
+
+    The VM creation chain configures the same VFEs in ``BuildAndStartVmTask`` right before the
+    domain starts, so this task skips requests that come from ``/vm/create``.
+    """
+
+    def __init__(self):
+        self.npu_client = NpuClient()
+
+    async def should_run(self) -> bool:
+        request: BindNpuDeviceRequest = self.context.get(BIND_REQUEST_CONTEXT_KEY)
+        if not request or not request.need_nic:
+            logger.info("No NIC VFE configuration is requested.")
+            return False
+        if self.context.get(CREATE_VM_REQUEST_CONTEXT_KEY):
+            logger.info("NIC VFE configuration is handled by the VM creation chain.")
+            return False
+        if not self.context.get(BIND_RESULT_CONTEXT_KEY):
+            logger.info("No bound devices, skip NIC VFE configuration.")
+            return False
+        return True
+
+    async def execute(self) -> None:
+        request: BindNpuDeviceRequest = self.context.get(BIND_REQUEST_CONTEXT_KEY)
+        bind_result: BindNpuDeviceResult = self.context.get(BIND_RESULT_CONTEXT_KEY)
+        nic_pairs = self.context.get(H2N_NIC_PAIRS_CONTEXT_KEY) or []
+        svlan = request.svlan if request.svlan is not None else DEFAULT_SVLAN
+        try:
+            await self.npu_client.configure_nics(nic_pairs, request.mac_list, svlan=request.svlan)
+        except Exception as exc:
+            logger.error("Failed to configure NIC VFE, pfe pairs: {}, error: {}", nic_pairs, exc)
+            await self._release_devices(bind_result)
+            raise NicConfigurationFailed(ensure_terminal_period(str(exc))) from exc
+        logger.info("Configured NIC VFE MAC addresses: {}, svlan: {}, pfe pairs: {}",
+                    request.mac_list, svlan, nic_pairs)
+
+    async def _release_devices(self, bind_result: BindNpuDeviceResult) -> None:
+        device_list = [
+            {"device_id": device.id, "device_type": device.type}
+            for device in bind_result.devices
+        ]
+        try:
+            await self.npu_client.free_devices(bind_result.bus_guid, device_list)
+        except Exception as exc:
+            logger.error("Failed to release devices after NIC VFE configuration failure: {}", exc)
 
 
 class UnbindNpuDeviceTask(AsyncTask):

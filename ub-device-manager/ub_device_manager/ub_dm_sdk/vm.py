@@ -1,4 +1,4 @@
-﻿##########################################################################################################
+##########################################################################################################
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 #
 # ub-device-manager is licensed under the Mulan PSL v2.
@@ -25,6 +25,8 @@ def create_vm(
     client: Optional[UbDeviceManagerClient] = None,
     *,
     affinity_policy: Optional[str] = None,
+    mac_list: Optional[list[str]] = None,
+    svlan: Optional[int] = None,
 ) -> Any:
     """
     Create VM.
@@ -37,12 +39,18 @@ def create_vm(
         npu_ids: Explicit NPU device id list, mutually exclusive with positive npu_count.
         npu_count: Number of NPU devices to select automatically. 0 means no NPU device is requested.
         affinity_policy: Memory-to-NPU policy for npu_count only; requires hugepages and strict memory binding.
+        mac_list: MAC address for each NPU's NIC VFE, matched by NPU order. When omitted, a random
+            locally administered address is generated for each NPU. When provided, the count must
+            equal the NPU count and the addresses must be unique.
+        svlan: SVLAN written to every selected NIC VFE, from 1 to 4094. Defaults to 1 when omitted.
     """
     request = CreateVmRequest(
         xml_text=xml_text,
         xml_path=xml_path,
         upi=upi,
         need_nic=need_nic,
+        mac_list=mac_list,
+        svlan=svlan,
         npu_ids=npu_ids,
         npu_count=npu_count,
         affinity_policy=affinity_policy,

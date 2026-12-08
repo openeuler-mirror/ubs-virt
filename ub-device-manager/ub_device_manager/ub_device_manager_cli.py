@@ -294,7 +294,72 @@ def parse_key_value_pairs(raw: str):
     return result
 
 
-def cast_and_validate_value(raw_val, target_type, param_name: str):
+def parse_bracket_list(raw: str):
+    """Parse '[a,b,c]' text whose item quotes were stripped by the shell.
+
+    Only applies to text wrapped in square brackets; returns None otherwise so
+    callers can fall back to their own error handling.
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not (text.startswith("[") and text.endswith("]")):
+        return None
+    inner = text[1:-1].strip()
+    if not inner:
+        return []
+
+    items = []
+    buf = []
+    quote = ""
+    for ch in inner:
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+            buf.append(ch)
+        elif ch == "," or ch.isspace():
+            items.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    items.append("".join(buf).strip())
+
+    result = []
+    for item in items:
+        if not item:
+            continue
+        if len(item) >= 2 and item[0] == item[-1] and item[0] in "'\"":
+            if item[0] == '"':
+                try:
+                    result.append(json.loads(item))
+                    continue
+                except Exception:
+                    pass
+            result.append(item[1:-1])
+            continue
+        result.append(try_parse_json(item))
+    return result
+
+
+def cast_list_items(values, item_type):
+    """Coerce parsed list items to the item type declared in openapi.yaml."""
+    if item_type != "string" or not isinstance(values, list):
+        return values
+    coerced = []
+    for value in values:
+        if isinstance(value, bool):
+            coerced.append("true" if value else "false")
+        elif isinstance(value, (int, float)):
+            coerced.append(str(value))
+        else:
+            coerced.append(value)
+    return coerced
+
+
+def cast_and_validate_value(raw_val, target_type, param_name: str, item_type=None):
     if raw_val is None:
         return None
     val = try_parse_json(raw_val)
@@ -318,26 +383,31 @@ def cast_and_validate_value(raw_val, target_type, param_name: str):
 
     if target_type is list:
         if isinstance(raw_val, list):
-            return raw_val
+            return cast_list_items(raw_val, item_type)
         if isinstance(raw_val, str):
             stripped = raw_val.strip()
             if stripped.startswith(("[", "{")):
                 parsed = try_parse_json(stripped)
                 if isinstance(parsed, list):
-                    return parsed
+                    return cast_list_items(parsed, item_type)
                 repaired = parse_relaxed_json(stripped)
                 if isinstance(repaired, list):
-                    return repaired
+                    return cast_list_items(repaired, item_type)
+                bracket_items = parse_bracket_list(stripped)
+                if bracket_items is not None:
+                    return cast_list_items(bracket_items, item_type)
                 console.print(
                     f"[bold red]Parameter {param_name} type error: expected array, "
-                    f"use comma separated values (--{param_name} 1,2,3) or quoted JSON, input: {sanitize_console_text(raw_val)}[/bold red]")
+                    f"use comma separated values (--{param_name} 1,2,3), bracketed values "
+                    f"(--{param_name} [1,2,3]) or quoted JSON, input: {sanitize_console_text(raw_val)}[/bold red]")
                 raise typer.Exit(1)
             items = [item.strip() for item in re.split(r"[,\s]+", stripped) if item.strip()]
             if items:
-                return [try_parse_json(item) for item in items]
+                return cast_list_items([try_parse_json(item) for item in items], item_type)
         console.print(
             f"[bold red]Parameter {param_name} type error: expected array, "
-            f"use comma separated values (--{param_name} 1,2,3) or quoted JSON, input: {sanitize_console_text(raw_val)}[/bold red]")
+            f"use comma separated values (--{param_name} 1,2,3), bracketed values "
+            f"(--{param_name} [1,2,3]) or quoted JSON, input: {sanitize_console_text(raw_val)}[/bold red]")
         raise typer.Exit(1)
 
     if target_type is dict:
@@ -429,11 +499,13 @@ for path, methods in openapi_spec.get("paths", {}).items():
             p_desc = p_resolved.get("description", f"{p_in} parameter: {p_name}")
             p_schema = resolve_schema(p_resolved.get("schema", {}), components)
             p_type = p_schema.get("type", "string")
+            p_items = resolve_schema(p_schema.get("items", {}), components)
             extracted_params[p_name] = {
                 "in": p_in,
                 "description": p_desc,
                 "required": p_resolved.get("required", False),
-                "type": p_type
+                "type": p_type,
+                "items_type": p_items.get("type")
             }
 
         request_body = details.get("requestBody")
@@ -447,11 +519,13 @@ for path, methods in openapi_spec.get("paths", {}).items():
                 for prop_name, prop_detail in properties.items():
                     prop_resolved = resolve_schema(prop_detail, components)
                     prop_type = prop_resolved.get("type", "string")
+                    prop_items = resolve_schema(prop_resolved.get("items", {}), components)
                     extracted_params[prop_name] = {
                         "in": "body",
                         "description": prop_resolved.get("description", f"Body parameter: {prop_name}"),
                         "required": prop_name in required_list,
-                        "type": prop_type
+                        "type": prop_type,
+                        "items_type": prop_items.get("type")
                     }
 
         context = {"path": path, "method": method, "params": extracted_params, "summary": summary}
@@ -495,7 +569,8 @@ def build_executor(raw_path, req_method, api_params, help_text):
 
             if user_value is not None:
                 target_py_type = get_param_python_type(info["type"])
-                processed_value = cast_and_validate_value(user_value, target_py_type, param_name)
+                processed_value = cast_and_validate_value(user_value, target_py_type, param_name,
+                                                          item_type=info.get("items_type"))
 
                 if info["in"] == "path":
                     final_path = final_path.replace(f"{{{param_name}}}", str(processed_value))
