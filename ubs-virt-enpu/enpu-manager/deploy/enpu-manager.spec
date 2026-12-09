@@ -48,7 +48,7 @@ popd
 # Step 2: Build standalone binaries (enpu-manager + enpu-cli)
 pushd enpu-manager/standalone
 echo "[INFO] Building standalone binaries..."
-ENPU_MANAGER_RUNPATH='$ORIGIN/../lib' bash build.sh
+bash build.sh
 popd
 
 # Step 3: Build vcann-rt (libvruntime.so + enpu-monitor)
@@ -73,6 +73,8 @@ install -D enpu-manager/config/enpu-manager.conf %{buildroot}%{_sysconfdir}/enpu
 # Systemd service unit
 install -D enpu-manager/deploy/enpu-manager.service %{buildroot}%{_unitdir}/enpu-manager.service
 sed -i 's|^ExecStart=[^[:space:]]*|ExecStart=%{enpu_manager_dir}/bin/enpu-manager|' \
+    %{buildroot}%{_unitdir}/enpu-manager.service
+sed -i 's|^Environment=LD_LIBRARY_PATH=|Environment=LD_LIBRARY_PATH=%{enpu_manager_dir}/lib:|' \
     %{buildroot}%{_unitdir}/enpu-manager.service
 
 # vcann-rt runtime library and monitor (for LD_PRELOAD into containers)

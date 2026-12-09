@@ -642,6 +642,19 @@ vCANN-RT支持两种方式启动业务容器：
     /opt/enpu/vcann-rt/tools/enpu-monitor
     ```
 
+### 指定 CANN 运行时版本
+
+在启动推理任务或 `enpu-monitor` 前，加载目标 CANN 版本的 `set_env.sh`，再查看 `ASCEND_HOME_PATH`。业务在容器内运行时，请在容器内执行，并使用容器内可访问的安装路径。
+
+以 CANN 9.1.0 为例，请将示例路径替换为实际安装目录：
+
+```bash
+source /usr/local/Ascend/cann-9.1.0/set_env.sh
+printenv ASCEND_HOME_PATH
+```
+
+确认 `ASCEND_HOME_PATH` 指向 CANN 9.1.0 的安装目录后，在同一个终端中启动任务。
+
 ### 环境变量汇总
 
 **表 13 环境变量列表**
@@ -649,6 +662,7 @@ vCANN-RT支持两种方式启动业务容器：
 | 环境变量 | 范围 | 默认值 | 说明 |
 |-|-|-|-|
 | `ENPU_LOG_LEVEL` | 运行 | `3` | 日志级别，FATAL(0), ERROR(1), WARN(2), INFO(3), DEBUG(4)。 |
+| `ASCEND_HOME_PATH` | 启动前配置 | — | 目标 CANN 版本的安装目录。 |
 | `ENPU_ENABLE` | 运行 | `True` | vCANN-RT启动成功之后设置的进程级环境变量。 |
 
 ## 显存超分（可选）
