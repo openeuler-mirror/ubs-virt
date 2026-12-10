@@ -308,7 +308,7 @@ class TestBindDevices:
 
         result = await NpuClient().bind_devices(self._params())
 
-        assert result == ("bus-guid", 11, 22, 33)
+        assert result == ("bus-guid", 11, 22, 34_603_008)
         mock_alloc.assert_called_once_with(
             upi="0f",
             bus_guid="",

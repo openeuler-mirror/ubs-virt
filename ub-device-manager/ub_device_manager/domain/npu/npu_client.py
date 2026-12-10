@@ -21,6 +21,7 @@ from loguru import logger
 from pydantic import BaseModel, Field, constr
 
 from ub_device_manager.common.wrapper import try_catch_log
+from ub_device_manager.constants import MB_TO_B
 
 
 class AffinityDeviceInfo(BaseModel):
@@ -331,10 +332,12 @@ class NpuClient:
             device_list=device_list,
         )
         try:
-            tid, uba, size = await asyncio.to_thread(
+            tid, uba, size_mb = await asyncio.to_thread(
                 query_uba_tid_size,
                 bus_instance_guid=bus_guid,
             )
+            # UBSE returns MiB, while QEMU ubmem_vmmu expects bytes.
+            size = size_mb * MB_TO_B
             return bus_guid, tid, uba, size
         except Exception:
             # Release allocated devices when mapping retrieval fails.

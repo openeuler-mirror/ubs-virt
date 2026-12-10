@@ -30,7 +30,7 @@ def make_bind_result(guids=("guid-1",), bus_guid="0xcc08-a002-0-0-000000-0000003
     return BindNpuDeviceResult(
         tid=11,
         uba=22,
-        size=1024,
+        size=1073741824,
         bus_guid=bus_guid,
         devices=[BoundUbDevice(id=f"1-{index}", guid=guid, type="NPU") for index, guid in enumerate(guids)],
     )
@@ -137,7 +137,7 @@ class TestBuild:
 
         assert root[0].tag == f"{{{QEMU_NS}}}commandline"
         args = [child.get("value") for child in root[0]]
-        assert args == ["-device", "ubmem_vmmu,tid=11,uba=22,size=1024"]
+        assert args == ["-device", "ubmem_vmmu,tid=11,uba=22,size=1073741824"]
 
     async def test_creates_iommufds_before_devices(self):
         result = VmXmlBuilder().build(BASE_XML, make_bind_result())
