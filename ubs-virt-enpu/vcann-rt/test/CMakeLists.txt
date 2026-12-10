@@ -150,6 +150,10 @@ foreach(swap_test memory_tracker_test swap_executor_test swap_hook_test)
         dl
         c_sec
     )
+    if(swap_test STREQUAL "memory_tracker_test")
+        target_link_options(memory_tracker_test PRIVATE
+            -Wl,--wrap=malloc,--wrap=hashmap_create,--wrap=hashmap_destroy)
+    endif()
     target_compile_definitions(${swap_test} PRIVATE _GNU_SOURCE ENPU_DCMI_TEST_STUBS)
     target_compile_options(${swap_test} PRIVATE -Wall -Wextra -Wno-unused-parameter -fPIC -O1)
     if(ENABLE_COVERAGE)
