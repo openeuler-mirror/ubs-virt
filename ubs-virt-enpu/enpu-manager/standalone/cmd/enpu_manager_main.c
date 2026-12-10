@@ -241,6 +241,11 @@ int main(int argc, char *argv[])
     ret = build_enpu_manager_config(enpu_cfg, &mgr_cfg);
     enpu_config_destroy(enpu_cfg);
     enpu_cfg = NULL;
+    if (ret != ENPU_SUCCESS) {
+        LOG_ERROR("Failed to build enpu manager config: %d", ret);
+        log_shutdown();
+        return EXIT_FAILURE;
+    }
 
     g_manager = enpu_manager_create(&mgr_cfg);
     if (g_manager == NULL) {
