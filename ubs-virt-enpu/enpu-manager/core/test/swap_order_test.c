@@ -2,10 +2,44 @@
  * Licensed under Mulan PSL v2. */
 #include <assert.h>
 #include <stdio.h>
+#include <unistd.h>
+#include "swap_buffer_manager_tlsf.h"
 #include "swap_resolver.h"
+#include "swap_resolver_thread.h"
+
+static void test_large_tlsf_pool(void)
+{
+    const uint64_t pool_size = 8ULL * 1024 * 1024;
+    tlsf_pool_t *pool = tlsf_create(pool_size);
+    assert(pool != NULL);
+    tlsf_status_t status = {0};
+    assert(tlsf_get_status(pool, &status) == ENPU_SUCCESS);
+    assert(status.total == pool_size);
+    assert(status.free_blocks == 1);
+
+    uint64_t offset = 0;
+    assert(tlsf_malloc(pool, pool_size, "pod", 0, &offset) == ENPU_NO_RESOURCE);
+    assert(tlsf_malloc(pool, 4096, "pod", 0, &offset) == ENPU_SUCCESS);
+    assert(tlsf_free(pool, offset) == ENPU_SUCCESS);
+    assert(tlsf_destroy(pool) == ENPU_SUCCESS);
+}
+
+static void test_swap_resolver_poll_interval(void)
+{
+    int resolver_token = 0;
+    const uint64_t max_ms = ((useconds_t)-1) / 1000U;
+    assert(swap_resolver_thread_create(&resolver_token, 0, 0) == NULL);
+    assert(swap_resolver_thread_create(&resolver_token, 0, max_ms + 1) == NULL);
+
+    swap_resolver_thread_t *thread = swap_resolver_thread_create(&resolver_token, 0, max_ms);
+    assert(thread != NULL);
+    assert(swap_resolver_thread_destroy(thread) == ENPU_SUCCESS);
+}
 
 int main(void)
 {
+    test_large_tlsf_pool();
+    test_swap_resolver_poll_interval();
     /* Selection uses only the supplied candidates; no manager or device is needed. */
     npu_allocator_t allocator = {0};
     int buffer_token = 0;
