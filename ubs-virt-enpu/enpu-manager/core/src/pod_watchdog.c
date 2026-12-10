@@ -88,28 +88,6 @@ int pod_watchdog_cleanup_swap_data(pod_watchdog_t *wd, int phy_id, int vnpu_id)
     return ENPU_SUCCESS;
 }
 
-static void reset_runtime_state(shm_state_t *state, vnpu_time_slice_sched_t *sched, int vnpu_id)
-{
-    vnpu_shm_entry_t *entry = &state->entries[vnpu_id];
-    atomic_store(&entry->hbm_used, 0);
-
-    /* 进程粒度: 清理该 vNPU 的进程注册表, 避免死进程槽位/计数持续污染水位 */
-    for (int slot = 0; slot < MAX_PROCESSES_PER_VNPU; slot++) {
-        process_entry_t *pe = &entry->processes[slot];
-        atomic_store(&pe->swapped, false);
-        atomic_store(&pe->active, false);
-        atomic_store(&pe->hbm_used, 0);
-        atomic_store(&pe->last_heartbeat_ns, 0);
-        pe->swap_offset = 0;
-        atomic_store(&pe->swap_size, 0);
-        atomic_store(&pe->ack_pending_seq, 0);
-    }
-
-    if (sched != NULL) {
-        atomic_store(&sched->last_alive_time_ns[vnpu_id], 0);
-    }
-}
-
 /* 进程级存活检测: 心跳超时 (PROCESS_ALIVE_TIMEOUT_NS) 的僵死进程, 回收其
  * hbm_used 余额与 swap buffer, 并释放槽位. 与主动注销一样, 用 atomic_exchange 取走余额,
  * 避免对同一笔余额重复扣减.
@@ -221,7 +199,7 @@ int pod_watchdog_poll_and_cleanup(pod_watchdog_t *wd)
                 continue;
             }
 
-            uint64_t last_alive = atomic_load(&sched->last_alive_time_ns[vnpu_id]);
+            uint_fast64_t last_alive = atomic_load(&sched->last_alive_time_ns[vnpu_id]);
             if (last_alive == 0) {
                 continue; /* vcann-rt never started for this vnpu, not dead */
             }
@@ -241,22 +219,9 @@ int pod_watchdog_poll_and_cleanup(pod_watchdog_t *wd)
                 continue; /* still alive */
             }
 
-            /* 清理超时的 vNPU 的 swap 资源和运行时资源 */
-            bool was_swapped = false;
-            (void)shm_manager_get_vnpu_all_swapped(wd->shm_mgr, phy_id, vnpu_id, &was_swapped);
-
             LOG_WARN("[POD-WATCHDOG] phy_id=%d vnpu_id=%d timeout (last_alive %.3fs ago > %.3fs); "
-                     "cleaning runtime state (was_swapped=%d)",
-                     phy_id, vnpu_id, (now_ns - last_alive) / 1000000000.0, POD_ALIVE_TIMEOUT_NS / 1000000000.0,
-                     was_swapped);
-
-            if (was_swapped) {
-                int ret = pod_watchdog_cleanup_swap_data(wd, phy_id, vnpu_id);
-                if (ret != ENPU_SUCCESS && ret != ENPU_NOT_FOUND) {
-                    LOG_ERROR("[POD-WATCHDOG] cleanup_swap_data failed: phy_id=%d vnpu_id=%d ret=%d", phy_id, vnpu_id,
-                              ret);
-                }
-            }
+                     "cleaning runtime state",
+                     phy_id, vnpu_id, (now_ns - last_alive) / 1000000000.0, POD_ALIVE_TIMEOUT_NS / 1000000000.0);
 
             /* 整个 vNPU 已失联: 先为所有仍欠 ack 的槽位代 ack, 再清空运行时状态,
              * 否则 ack 依据会随槽位一起被清零 */
@@ -266,7 +231,14 @@ int pod_watchdog_poll_and_cleanup(pod_watchdog_t *wd)
                 }
             }
 
-            reset_runtime_state(state, sched, vnpu_id);
+            int ret = shm_reset_expired_vnpu(state, vnpu_id);
+            if (ret != ENPU_SUCCESS) {
+                LOG_ERROR("[POD-WATCHDOG] Failed to reset expired vNPU: phy_id=%d vnpu_id=%d ret=%d", phy_id, vnpu_id,
+                          ret);
+                continue;
+            }
+            /* Preserve a heartbeat published while cleanup was running. */
+            atomic_compare_exchange_strong(&sched->last_alive_time_ns[vnpu_id], &last_alive, 0);
         }
 
         /* 进程级存活检测: 周期回收心跳超时的僵死进程 (独立于 swap_cmd, 见方案 §4.4.3) */

@@ -57,6 +57,7 @@ int shm_struct_init(const char *shm_id, vnpu_time_slice_sched_t **sched_out)
         return ENPU_INVALID_PARAM;
     }
 
+    *sched_out = NULL;
     int fd = shm_open(shm_id, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR);
     if (fd == -1) {
         return ENPU_FAIL;
@@ -69,29 +70,8 @@ int shm_struct_init(const char *shm_id, vnpu_time_slice_sched_t **sched_out)
         close(fd);
         return ENPU_FAIL;
     }
-    if ((size_t)st.st_size == size) {
-        void *addr = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (st.st_size == 0 && ftruncate(fd, size) == -1) {
         close(fd);
-
-        if (addr == MAP_FAILED) {
-            return ENPU_FAIL;
-        }
-
-        vnpu_time_slice_sched_t *sched = (vnpu_time_slice_sched_t *)addr;
-        if (atomic_load(&sched->magic_number) == VNPU_SCHED_MAGIC_INITIALIZED) {
-            *sched_out = sched;
-            return ENPU_SUCCESS;
-        }
-
-        /* Do not reinitialize mutexes or reset a live domain with a different ABI. */
-        LOG_ERROR("[SHM-MANAGER] Scheduling shm is unready or incompatible: %s", shm_id);
-        munmap(addr, size);
-        return ENPU_FAIL;
-    }
-
-    if (ftruncate(fd, size) == -1) {
-        close(fd);
-        shm_unlink(shm_id);
         return ENPU_FAIL;
     }
 
@@ -99,7 +79,6 @@ int shm_struct_init(const char *shm_id, vnpu_time_slice_sched_t **sched_out)
     close(fd);
 
     if (addr == MAP_FAILED) {
-        shm_unlink(shm_id);
         return ENPU_FAIL;
     }
 
@@ -111,17 +90,32 @@ int shm_struct_init(const char *shm_id, vnpu_time_slice_sched_t **sched_out)
             *sched_out = sched;
             return ENPU_SUCCESS;
         }
+        LOG_ERROR("[SHM-MANAGER] Scheduling shm is unready or incompatible: %s", shm_id);
         munmap(sched, size);
         return ENPU_FAIL;
     }
 
     pthread_mutexattr_t attr;
-    pthread_mutexattr_init(&attr);
-    pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
-    pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST);
+    int initialized = 0;
+    int ret = pthread_mutexattr_init(&attr);
+    if (ret != 0) {
+        goto init_failed;
+    }
+    ret = pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
+    if (ret != 0) {
+        goto destroy_attr;
+    }
+    ret = pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST);
+    if (ret != 0) {
+        goto destroy_attr;
+    }
 
     for (int i = 0; i < VNPU_SCHED_MAX_VNPU; i++) {
-        pthread_mutex_init(&sched->vnpu_schedule_mutex[i], &attr);
+        ret = pthread_mutex_init(&sched->vnpu_schedule_mutex[i], &attr);
+        if (ret != 0) {
+            goto destroy_mutexes;
+        }
+        initialized++;
         atomic_store(&sched->last_alive_time_ns[i], 0ULL);
         atomic_store(&sched->last_kernel_time_ns[i], 0ULL);
         atomic_store(&sched->vnpu_schedule_turn[i], 0);
@@ -137,7 +131,10 @@ int shm_struct_init(const char *shm_id, vnpu_time_slice_sched_t **sched_out)
         vnpu_launch_budget_init(&sched->launch_budget[i]);
     }
 
-    pthread_mutex_init(&sched->npu_utilization_monitor_mutex, &attr);
+    ret = pthread_mutex_init(&sched->npu_utilization_monitor_mutex, &attr);
+    if (ret != 0) {
+        goto destroy_mutexes;
+    }
     pthread_mutexattr_destroy(&attr);
 
     atomic_store(&sched->owner, -1);
@@ -147,6 +144,19 @@ int shm_struct_init(const char *shm_id, vnpu_time_slice_sched_t **sched_out)
 
     *sched_out = sched;
     return ENPU_SUCCESS;
+
+destroy_mutexes:
+    while (initialized > 0) {
+        pthread_mutex_destroy(&sched->vnpu_schedule_mutex[--initialized]);
+    }
+destroy_attr:
+    pthread_mutexattr_destroy(&attr);
+init_failed:
+    LOG_ERROR("[SHM-MANAGER] Scheduling mutex initialization failed: %s, ret=%d", shm_id, ret);
+    /* Let a later initializer retry on the same object after rollback. */
+    atomic_store(&sched->magic_number, VNPU_SCHED_MAGIC_UNINITIALIZED);
+    munmap(sched, size);
+    return ENPU_FAIL;
 }
 
 int shm_struct_cleanup(const char *shm_id, vnpu_time_slice_sched_t *sched, int vnpu_count)
@@ -2498,18 +2508,38 @@ int shm_alloc_per_process(shm_state_t *state, int vnpu_id, int slot, uint64_t si
         return -1;
 
     process_entry_t *pe = &state->entries[vnpu_id].processes[slot];
+    if (pthread_rwlock_wrlock(&g_swap_pool_lock) != 0) {
+        return ENPU_FAIL;
+    }
     if (!atomic_load(&pe->active)) {
+        pthread_rwlock_unlock(&g_swap_pool_lock);
         return -1;
     }
 
-    uint64_t off = shm_swap_buffer_alloc_offset(state, size);
-    if (off == (uint64_t)-1)
+    uint64_t off = shm_swap_buffer_alloc_offset_locked(state, size);
+    if (off == (uint64_t)-1) {
+        pthread_rwlock_unlock(&g_swap_pool_lock);
         return -1;
+    }
 
     pe->swap_offset = off;
     atomic_store(&pe->swap_size, size);
+    pthread_rwlock_unlock(&g_swap_pool_lock);
     shm_print_free_block_info_for_die(state->phy_id);
     return 0;
+}
+
+static bool reclaim_swap_buffer_locked(shm_state_t *state, process_entry_t *pe)
+{
+    uint64_t size = atomic_load(&pe->swap_size);
+    if (size == 0) {
+        return false;
+    }
+
+    shm_swap_buffer_free_offset_locked(state, pe->swap_offset, size);
+    pe->swap_offset = 0;
+    atomic_store(&pe->swap_size, 0);
+    return true;
 }
 
 int shm_free_per_process(shm_state_t *state, int vnpu_id, int slot)
@@ -2517,17 +2547,41 @@ int shm_free_per_process(shm_state_t *state, int vnpu_id, int slot)
     if (!state || vnpu_id < 0 || vnpu_id >= MAX_VNPU_PER_DIE || slot < 0 || slot >= MAX_PROCESSES_PER_VNPU)
         return -1;
 
-    process_entry_t *pe = &state->entries[vnpu_id].processes[slot];
-    uint64_t sz = atomic_load(&pe->swap_size);
-    if (sz == 0) {
-        return 0;
+    if (pthread_rwlock_wrlock(&g_swap_pool_lock) != 0) {
+        return ENPU_FAIL;
+    }
+    bool reclaimed = reclaim_swap_buffer_locked(state, &state->entries[vnpu_id].processes[slot]);
+    pthread_rwlock_unlock(&g_swap_pool_lock);
+    if (reclaimed) {
+        shm_print_free_block_info_for_die(state->phy_id);
+    }
+    return 0;
+}
+
+int shm_reset_expired_vnpu(shm_state_t *state, int vnpu_id)
+{
+    if (state == NULL || vnpu_id < 0 || vnpu_id >= MAX_VNPU_PER_DIE) {
+        return ENPU_INVALID_PARAM;
+    }
+    /* Serialize slot reset with manager-side buffer allocation and reclamation. */
+    if (pthread_rwlock_wrlock(&g_swap_pool_lock) != 0) {
+        return ENPU_FAIL;
     }
 
-    shm_swap_buffer_free_offset(state, pe->swap_offset, sz);
-    pe->swap_offset = 0;
-    atomic_store(&pe->swap_size, 0);
-    shm_print_free_block_info_for_die(state->phy_id);
-    return 0;
+    vnpu_shm_entry_t *entry = &state->entries[vnpu_id];
+    atomic_store(&entry->hbm_used, 0);
+    for (int slot = 0; slot < MAX_PROCESSES_PER_VNPU; slot++) {
+        process_entry_t *pe = &entry->processes[slot];
+        (void)reclaim_swap_buffer_locked(state, pe);
+        pe->swap_offset = 0;
+        atomic_store(&pe->swapped, false);
+        atomic_store(&pe->hbm_used, 0);
+        atomic_store(&pe->last_heartbeat_ns, 0);
+        atomic_store(&pe->ack_pending_seq, 0);
+        atomic_store(&pe->active, false);
+    }
+    pthread_rwlock_unlock(&g_swap_pool_lock);
+    return ENPU_SUCCESS;
 }
 
 int shm_alloc(shm_state_t *state, int vnpu_id, uint64_t size)
