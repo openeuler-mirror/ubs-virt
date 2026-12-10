@@ -140,6 +140,23 @@ static void test_add_multiple_records(void)
     memory_tracker_destroy(tracker);
 }
 
+static void test_destroy_with_live_map_and_handle_records(void)
+{
+    memory_tracker_t *tracker = memory_tracker_create(16);
+    TEST_ASSERT_NE(tracker, NULL, "create should succeed");
+
+    rtDrvMemProp_t prop = {0};
+    for (uintptr_t i = 1; i <= 2; i++) {
+        rtDrvMemHandle handle = (rtDrvMemHandle)i;
+        int ret = memory_tracker_add_handle_record(tracker, handle, 4096, prop, 0);
+        TEST_ASSERT_EQ(ret, ENPU_SUCCESS, "add handle record should succeed");
+        ret = memory_tracker_add_map_record(tracker, (void *)(i * 4096), 4096, 0, handle, 0, i);
+        TEST_ASSERT_EQ(ret, ENPU_SUCCESS, "add map record should succeed");
+    }
+
+    TEST_ASSERT_EQ(memory_tracker_destroy(tracker), ENPU_SUCCESS, "destroy should succeed with live records");
+}
+
 static void test_find_nonexistent(void)
 {
     memory_tracker_t *tracker = memory_tracker_create(16);
@@ -377,6 +394,7 @@ int main(int argc, char *argv[])
     TEST_SUITE_BEGIN("add_find");
     TEST_CASE(add_find_record);
     TEST_CASE(add_multiple_records);
+    TEST_CASE(destroy_with_live_map_and_handle_records);
     TEST_CASE(find_nonexistent);
     TEST_CASE(take_drops_stale_before_add);
     TEST_SUITE_END();

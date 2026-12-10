@@ -88,6 +88,16 @@ int memory_tracker_destroy(memory_tracker_t *tracker)
     }
 
     pthread_mutex_destroy(&tracker->lock);
+    for (MapRecordNode *record = tracker->map_record_head; record != NULL;) {
+        MapRecordNode *next = record->next;
+        free(record);
+        record = next;
+    }
+    for (HandleRecordNode *record = tracker->handle_record_head; record != NULL;) {
+        HandleRecordNode *next = record->next;
+        free(record);
+        record = next;
+    }
     hashmap_destroy(tracker->map);
     free(tracker->records);
     free(tracker);
