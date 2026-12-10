@@ -179,7 +179,7 @@ class TestVmCreateFlow:
         assert response.status_code == 200
         assert response.json()["msg"] == "Create VM successfully"
         # The UB controller/hostdev were injected by the real VmXmlBuilder.
-        assert "ubmem_vmmu" in conn.defined_xml
+        assert "ubmem_vmmu,tid=11,uba=22,size=34603008" in conn.defined_xml
         # The hex prefix was stripped before calling ubse and the right device was allocated.
         assert mock_alloc.call_args.kwargs["upi"] == "1"
         assert mock_alloc.call_args.kwargs["device_list"] == [{"device_id": "0-1", "device_type": "NPU"}]
@@ -336,7 +336,7 @@ class TestNpuEndpointsFlow:
         assert response.status_code == 200
         body = response.json()
         assert body["bus_guid"] == "bus-1"
-        assert (body["tid"], body["uba"], body["size"]) == (11, 22, 33)
+        assert (body["tid"], body["uba"], body["size"]) == (11, 22, 34_603_008)
         assert body["devices"][0]["id"] == "1-1"
 
     @pytest.mark.parametrize("svlan", [0, 4095])
