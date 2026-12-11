@@ -53,10 +53,6 @@ static const char *mcs_mem_lock_path(void)
 
 static bool mcs_file_lock_release(mcs_file_lock_t *lock)
 {
-    if (lock == NULL) {
-        LOG_ERROR("file_lock_release: lock is NULL");
-        return false;
-    }
     if (!lock->held) {
         LOG_ERROR("file_lock_release: lock not held");
         return false;
@@ -74,7 +70,7 @@ static bool mcs_file_lock_release(mcs_file_lock_t *lock)
 
 static void mcs_file_lock_destroy(mcs_file_lock_t *lock)
 {
-    if (lock == NULL || lock->fd < 0) {
+    if (lock->fd < 0) {
         return;
     }
     if (lock->held) {
@@ -135,10 +131,6 @@ static int mcs_mkdir_recursive(const char *path, mode_t mode)
 static int mcs_create_file_lock_base_dir(void)
 {
     const char *path = mcs_mem_lock_path();
-    if (path == NULL) {
-        LOG_ERROR("lock path is NULL.");
-        return ENPU_FAIL;
-    }
 
     char dir[FILE_PATH_LEN];
     if (strcpy_s(dir, sizeof(dir), path) != 0) {
