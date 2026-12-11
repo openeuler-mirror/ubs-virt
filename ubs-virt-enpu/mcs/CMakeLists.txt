@@ -4,6 +4,7 @@ set(CMAKE_SKIP_RPATH TRUE)
 
 file(GLOB MCS_SRC
     src/mcs_config.c
+    src/mcs_dcmi.c
     src/mcs_device.c
     src/mcs_log.c
     src/mcs_mem.c
@@ -13,6 +14,7 @@ file(GLOB MCS_SRC
     common/hook.c
     common/mem_limiter.c
     common/memory.c
+    ../common/src/enpu_dcmi.c
 )
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/securec.cmake)
@@ -40,6 +42,7 @@ add_custom_command(
 target_include_directories(mcs PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/include
 )
 
 target_link_libraries(mcs PRIVATE c_sec)

@@ -8,9 +8,6 @@
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
- *
- * Common memory limiter (former shared module, MCS-private since the 2026-10 reorg).
- * Provides guard_memory() for enforcing memory quota before allocation.
  */
 
 #ifndef __COMMON_MEM_LIMITER_H__
@@ -24,21 +21,11 @@
 extern "C" {
 #endif
 
-/* Memory quota and usage queries - each project (vcann-rt/MCS) must provide these */
+/* Memory usage and quota describe the aggregate usage of the current vNPU. */
 extern size_t get_mem_limit_quota(void);
 extern int get_mem_used(size_t *used);
 
-/* Optional callback invoked after each successful device allocation.
- * MCS overrides this to track per-process memory usage locally.
- * Defined as weak in mem_limiter.c so projects that don't need it
- * can leave it undefined (linker resolves to the empty weak stub). */
-extern void on_mem_alloc(size_t size);
-
-/* Optional callback invoked after each successful device free, with the
- * size recovered from the hook-side allocation registry. Same weak-symbol
- * arrangement as on_mem_alloc. */
-extern void on_mem_free(size_t size);
-
+extern int memory_limiter_init(void);
 extern int guard_memory(size_t requested);
 extern bool memory_check(size_t requested);
 

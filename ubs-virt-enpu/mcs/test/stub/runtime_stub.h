@@ -32,9 +32,11 @@ extern int g_stub_res_return;
 extern int g_stub_malloc_return;
 extern int g_stub_free_return;
 extern int g_stub_set_device_calls;
+extern int32_t g_stub_first_set_device_id;
 extern uint32_t g_stub_physical_aicube;
 extern uint32_t g_stub_physical_aivector;
 extern uint32_t g_stub_res_value;
+extern const char *g_stub_soc_version;
 
 void reset_runtime_stub(void);
 

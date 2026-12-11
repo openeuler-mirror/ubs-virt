@@ -38,6 +38,7 @@
 #include <unistd.h>
 
 #include "mcs_config.h"
+#include "mcs_dcmi.h"
 #include "mcs_device.h"
 #include "mcs_log.h"
 #include "mcs_rtapi.h"
@@ -56,19 +57,14 @@ extern void activate_mem_hooks(void);
 static mcs_shared_state_t *g_mcs_state = NULL;
 static int g_mcs_initialized = 0;
 static int g_vnpu_id = 0;
+static pthread_once_t g_mcs_init_once = PTHREAD_ONCE_INIT;
 
 /* ---------------------------------------------------------------------------
  * MCS init
  * ------------------------------------------------------------------------- */
 
-static int mcs_do_init(int32_t dev_id)
+static void mcs_global_init_once(void)
 {
-    if (g_mcs_initialized) {
-        return 0;
-    }
-
-    (void)log_init();
-
     /* Load config (override path via MCS_CONFIG env var for testing) */
     const char *config_path = getenv("MCS_CONFIG");
     if (config_path == NULL) {
@@ -76,9 +72,8 @@ static int mcs_do_init(int32_t dev_id)
     }
     int ret = mcs_load_config(config_path, &g_mcs_config);
     if (ret != 0) {
-        LOG_ERROR("Failed to load config from %s", MCS_CONFIG_PATH);
-        fprintf(stderr, "[MCS] init failed: cannot load config from %s\n", config_path);
-        return -1;
+        LOG_ERROR("Failed to load config from %s", config_path);
+        return;
     }
     g_vnpu_id = g_mcs_config.vnpu_id;
 
@@ -86,13 +81,12 @@ static int mcs_do_init(int32_t dev_id)
      * already enforces [0, MCS_MAX_VNPU); never register with a bad id. */
     if (g_vnpu_id < 0 || g_vnpu_id >= MCS_MAX_VNPU) {
         LOG_ERROR("vNPU id %d out of range [0, %d)", g_vnpu_id, MCS_MAX_VNPU);
-        fprintf(stderr, "[MCS] init failed: virtual-npu-id %d out of range [0, %d)\n", g_vnpu_id, MCS_MAX_VNPU);
-        return -1;
+        return;
     }
 
     /* Set device first so rtGetDeviceInfo works in subprocess context */
     if (real_rtSetDevice != NULL) {
-        real_rtSetDevice(dev_id);
+        real_rtSetDevice(g_mcs_config.phy_npu_id);
     }
 
     /* Get physical aicore counts from the real runtime.
@@ -115,11 +109,19 @@ static int mcs_do_init(int32_t dev_id)
     }
     if (physical_aicube <= 0) {
         LOG_ERROR("Failed to get physical aicore count");
-        fprintf(stderr, "[MCS] init failed: cannot query physical aicore count (rtGetAiCoreCount/rtGetDeviceInfo)\n");
-        return -1;
+        return;
     }
     LOG_INFO("Physical aicube=%ld, aivector=%ld, aicore-quota=%d%%", (long)physical_aicube, (long)physical_aivector,
              g_mcs_config.aicore_quota);
+
+    if (mcs_dcmi_soc_init() != 0 || mcs_dcmi_device_init(g_mcs_config.phy_npu_id) != 0) {
+        LOG_ERROR("Failed to initialize DCMI memory usage queries");
+        return;
+    }
+    if (memory_limiter_init() != 0) {
+        LOG_ERROR("Failed to initialize the memory limiter lock");
+        return;
+    }
 
     /* Init device limits */
     mcs_device_init((int32_t)physical_aicube, (int32_t)physical_aivector, g_mcs_config.aicore_quota);
@@ -130,8 +132,7 @@ static int mcs_do_init(int32_t dev_id)
     ret = mcs_shm_init(g_mcs_config.shm_id, &g_mcs_state);
     if (ret != 0) {
         LOG_ERROR("Failed to init shared memory");
-        fprintf(stderr, "[MCS] init failed: cannot init shared memory '%s'\n", g_mcs_config.shm_id);
-        return -1;
+        return;
     }
 
     /* Register this vNPU's priority */
@@ -144,7 +145,11 @@ static int mcs_do_init(int32_t dev_id)
 
     g_mcs_initialized = 1;
     activate_mem_hooks();
-    return 0;
+}
+
+static void mcs_global_init(void)
+{
+    (void)pthread_once(&g_mcs_init_once, mcs_global_init_once);
 }
 
 /* ---------------------------------------------------------------------------
@@ -153,9 +158,15 @@ static int mcs_do_init(int32_t dev_id)
 
 __attribute__((visibility("default"))) rtError_t rtSetDevice(int32_t devId)
 {
+    int log_ret = log_init();
+    if (log_ret != ENPU_SUCCESS) {
+        fprintf(stderr, "[MCS] Failed to initialize the log module, ret=%d.\n", log_ret);
+        return -1;
+    }
     load_rt_libraries();
     LOG_INFO("rtSetDevice(%d) intercepted - attempting MCS init", devId);
-    if (mcs_do_init(devId) != 0) {
+    mcs_global_init();
+    if (!g_mcs_initialized) {
         /* Refuse service, like vcann-rt: a broken config (missing keys,
          * invalid aicore-quota, invalid vnpu_priority, shm failure, ...)
          * must NOT degrade into an uncontrolled pass-through - the
@@ -216,7 +227,7 @@ static uint32_t mcs_lazy_limited_aicube(void)
         return 0;
     }
 
-    /* Load config lazily if mcs_do_init has not run yet. */
+    /* Load config lazily if global initialization has not run yet. */
     if (g_mcs_config.aicore_quota <= 0) {
         const char *config_path = getenv("MCS_CONFIG");
         if (config_path == NULL) {
