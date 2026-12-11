@@ -122,7 +122,7 @@ vnpu_priority=0
 | physical-npu-id | 是 | 物理NPU id，>=0                                     | 表示使用第几张物理NPU。                                            |
 | virtual-npu-id | 是 | vNPU id                                          | 同一物理NPU下的vNPU不允许重复。                                      |
 | aicore-quota | 是 | 算力资源配额，单位为%，整数1~100                              | 非法值（缺失、0、负数、非数字）将导致MCS拒绝启动。                              |
-| memory-quota | 是 | HBM显存配额，单位为MB，>0                                 | 当前进程使用的设备显存总量不能超过该配额。                                    |
+| memory-quota | 是 | HBM显存配额，单位为MB，>0                                 | 当前vNPU内所有进程使用的设备显存总量不能超过该配额。                          |
 | shm-id | 是 | 共享内存标识                                           | 同一物理NPU上所有vNPU必须配置相同的shm-id，否则优先级调度不生效。                  |
 | vnpu_priority | 否 | <ul>默认0<li>0: 普通优先级</li><li>1: 高优先级</li></ul>    | 本vNPU的调度优先级；配置为其他值将导致MCS拒绝启动。 |
 
@@ -188,10 +188,11 @@ docker run -it --name=${container_name} \
 
 - 同一物理NPU上所有vNPU必须配置相同的`shm-id`，且`virtual-npu-id`互不相同（范围[0, 100)），否则优先级调度行为异常。
 - `aicore-quota`必须配置为1~100的整数；`vnpu_priority`只能为0或1。配置缺失或非法时MCS初始化失败、`rtSetDevice`返回错误，不会退化为无限制直通。
+- MCS全局初始化由`pthread_once`保证每个进程只执行一次；首次初始化失败后不会重试，需要修复配置或运行环境并重启进程。
 - MCS不修改kernel启动参数，算力配额通过"上报受限核数"实现，需要上层框架按`rtGetAiCoreCount`/`rtGetDeviceInfo`的返回值进行host侧tiling和并发控制才会生效。
-- 显存配额按进程粒度统计，不做跨进程聚合；如需容器级强隔离，需配合其他机制。
-- MCS动态库运行依赖libboundscheck，需确保业务环境可正常链接该库。
-- 优先级调度依赖`/dev/shm`共享内存，日志落盘依赖`/var/log/enpu/mcs/`目录写权限，部署时需保证进程具有相应权限。
+- 显存配额按vNPU粒度控制，通过DCMI聚合当前vNPU内所有进程的实际显存用量，不使用进程本地累计值。
+- MCS动态库运行依赖libboundscheck，并通过`dlopen`加载`libdcmi.so`查询显存用量；需确保业务环境中的DCMI库及设备查询接口可用。
+- 显存配额检查使用`/run/enpu/mcs/memctl.lock`进行互斥，MCS初始化时需要创建其父目录；优先级调度依赖`/dev/shm`共享内存，日志落盘依赖`/var/log/enpu/mcs/`目录写权限，部署时需保证进程具有相应权限。
 
 ## FAQ
 
@@ -201,7 +202,7 @@ docker run -it --name=${container_name} \
 
 2. 业务分配显存时报错`ACL_ERROR_STORAGE_OVER_LIMIT`：
 
-    进程当前占用的设备显存总量已超过配置文件中的`memory-quota`，可适当调大配额或降低业务显存占用。配额按实时占用统计：分配计入口径，释放（`rtFree`/`rtDvppFree`/`rtMemFree`）相应扣减。
+    当前vNPU内所有进程占用的设备显存总量已超过配置文件中的`memory-quota`，可适当调大配额或降低业务显存占用。配额根据DCMI查询到的实时聚合用量判断；DCMI查询或锁初始化失败时，MCS会拒绝分配，避免失去配额控制。
 
 3. 配置了高优先级但调度不生效：
 

@@ -11,9 +11,11 @@
  */
 
 #include <gtest/gtest.h>
+
 #include <cstdint>
 
 #include "ascend_compat.h"
+#include "dcmi_stub.h"
 #include "mcs_config.h"
 #include "mem_limiter.h"
 #include "runtime_stub.h"
@@ -36,6 +38,12 @@ rtError_t rtMemGetInfoEx(rtMemInfoType_t memInfoType, size_t *freeSize, size_t *
 namespace {
 constexpr size_t kMb = 1024UL * 1024UL;
 
+void SetUsed(size_t used)
+{
+    g_stub_dcmi_proc_count = 1;
+    g_stub_dcmi_proc_sizes[0] = used;
+}
+
 size_t Used()
 {
     size_t used = 0;
@@ -49,7 +57,6 @@ protected:
     {
         reset_runtime_stub();
         g_mcs_config.memory_quota = 1;
-        on_mem_free(Used());
         activate_mem_hooks();
     }
 };
@@ -76,24 +83,31 @@ TEST(EarlyMemoryHooksTest, PassesThroughBeforeActivation)
 
 TEST(EarlyMemoryHooksTest, ReturnsErrorWhenRuntimeSymbolIsMissing)
 {
+    reset_runtime_stub();
     g_stub_symbols_available = 0;
     void *ptr = nullptr;
     EXPECT_EQ(rtMallocCached(&ptr, 1, 0, 0), -1);
 }
 
-TEST_F(MemoryHooksTest, EnforcesQuotaBeforeCallingRuntime)
+TEST_F(MemoryHooksTest, EnforcesAggregateQuotaBeforeCallingRuntime)
 {
     void *ptr = reinterpret_cast<void *>(0x1);
     EXPECT_EQ(rtMalloc(&ptr, kMb + 1, 0, 0), ACL_ERROR_STORAGE_OVER_LIMIT);
     EXPECT_EQ(ptr, reinterpret_cast<void *>(0x1));
-    EXPECT_EQ(Used(), 0U);
+
+    SetUsed(1);
+    EXPECT_EQ(rtMalloc(&ptr, kMb, 0, 0), ACL_ERROR_STORAGE_OVER_LIMIT);
+
+    SetUsed(0);
     EXPECT_EQ(rtMalloc(&ptr, kMb, 0, 0), 0);
+    EXPECT_EQ(Used(), 0U);
+
+    SetUsed(kMb);
     EXPECT_EQ(Used(), kMb);
     EXPECT_EQ(rtFree(ptr), 0);
-    EXPECT_EQ(Used(), 0U);
 }
 
-TEST_F(MemoryHooksTest, DoesNotChargeFailedOrInvalidAllocations)
+TEST_F(MemoryHooksTest, ForwardsFailedAndInvalidAllocationsWithoutLocalAccounting)
 {
     g_stub_malloc_return = 31;
     void *ptr = nullptr;
@@ -109,13 +123,13 @@ TEST_F(MemoryHooksTest, DoesNotChargeFailedOrInvalidAllocations)
     ASSERT_NE(ptr, nullptr);
     g_stub_free_return = 32;
     EXPECT_EQ(rtFree(ptr), 32);
-    EXPECT_EQ(Used(), 128U);
+    EXPECT_EQ(Used(), 0U);
     g_stub_free_return = 0;
     EXPECT_EQ(rtFree(ptr), 0);
     EXPECT_EQ(Used(), 0U);
 }
 
-TEST_F(MemoryHooksTest, TracksEveryAllocationAndMatchingFreeEntryPoint)
+TEST_F(MemoryHooksTest, ForwardsEveryAllocationAndFreeEntryPoint)
 {
     void *mallocPtr = nullptr;
     void *cachedPtr = nullptr;
@@ -129,7 +143,6 @@ TEST_F(MemoryHooksTest, TracksEveryAllocationAndMatchingFreeEntryPoint)
     EXPECT_EQ(rtDvppMallocWithFlag(&dvppFlagPtr, 1024, 1, 0), 0);
     EXPECT_EQ(rtMemAlloc(&memPtr, 2048, 0, 0, nullptr), 0);
     EXPECT_EQ(rtMemAllocManaged(&managedPtr, 4096, 0, 0), 0);
-    EXPECT_EQ(Used(), 128U + 256U + 512U + 1024U + 2048U + 4096U);
 
     EXPECT_EQ(rtFree(mallocPtr), 0);
     EXPECT_EQ(rtFree(cachedPtr), 0);
@@ -137,26 +150,24 @@ TEST_F(MemoryHooksTest, TracksEveryAllocationAndMatchingFreeEntryPoint)
     EXPECT_EQ(rtDvppFree(dvppFlagPtr), 0);
     EXPECT_EQ(rtMemFree(memPtr), 0);
     EXPECT_EQ(rtMemFree(managedPtr), 0);
-    EXPECT_EQ(Used(), 0U);
 
     EXPECT_EQ(rtFree(mallocPtr), 0);
-    EXPECT_EQ(Used(), 0U);
     EXPECT_EQ(rtFree(nullptr), 0);
 }
 
-TEST_F(MemoryHooksTest, TracksPhysicalHandleAllocation)
+TEST_F(MemoryHooksTest, ForwardsPhysicalHandleAllocation)
 {
     rtDrvMemHandle handle = 0;
     rtDrvMemProp_t prop = 0;
     EXPECT_EQ(rtMallocPhysical(&handle, 8192, &prop, 0), 0);
     EXPECT_NE(handle, 0);
-    EXPECT_EQ(Used(), 8192U);
 }
 
-TEST_F(MemoryHooksTest, ReportsVirtualQuotaThroughMemGetInfo)
+TEST_F(MemoryHooksTest, ReportsAggregateUsageThroughMemGetInfo)
 {
     void *ptr = nullptr;
     ASSERT_EQ(rtMalloc(&ptr, 1000, 0, 0), 0);
+    SetUsed(1000);
     size_t freeSize = 0;
     size_t totalSize = 0;
     EXPECT_EQ(rtMemGetInfoEx(0, &freeSize, &totalSize), 0);
@@ -168,4 +179,16 @@ TEST_F(MemoryHooksTest, ReportsVirtualQuotaThroughMemGetInfo)
     EXPECT_EQ(rtMemGetInfoEx(0, &freeSize, &totalSize), 0);
     EXPECT_EQ(freeSize, 0U);
     EXPECT_EQ(totalSize, 0U);
+}
+
+TEST_F(MemoryHooksTest, RejectsInvalidMemInfoOutputsAndQueryFailures)
+{
+    size_t size = 0;
+    EXPECT_EQ(rtMemGetInfoEx(0, nullptr, &size), -1);
+    EXPECT_EQ(rtMemGetInfoEx(0, &size, nullptr), -1);
+
+    g_stub_dcmi_query_return = 19;
+    EXPECT_EQ(rtMemGetInfoEx(0, &size, &size), -1);
+    void *ptr = nullptr;
+    EXPECT_EQ(rtMalloc(&ptr, 1, 0, 0), ACL_ERROR_STORAGE_OVER_LIMIT);
 }

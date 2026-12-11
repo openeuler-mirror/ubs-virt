@@ -100,6 +100,7 @@ protected:
         setenv("MCS_CONFIG", g_init_config_path.c_str(), 1);
         UseTempLogDir("initialized");
         ASSERT_EQ(rtSetDevice(3), 0);
+        ASSERT_EQ(g_stub_first_set_device_id, 0);
         ASSERT_EQ(mcs_get_limited_aicube(), 16);
         ASSERT_EQ(mcs_get_limited_aivector(), 8);
     }
@@ -141,10 +142,19 @@ TEST_F(EarlyInterceptTest, LazyCoreQueryUsesQuotaBeforeInitialization)
     EXPECT_EQ(count, 16U);
 }
 
-TEST_F(EarlyInterceptTest, SetDeviceRejectsMissingConfig)
+TEST_F(EarlyInterceptTest, SetDeviceRejectsMissingConfigWithoutRetry)
 {
+    path_ = WriteConfig(ConfigContent("/mcs-no-retry-unused"));
+    ASSERT_FALSE(path_.empty());
     setenv("MCS_CONFIG", "/tmp/mcs-no-such-config", 1);
-    EXPECT_EQ(rtSetDevice(0), -1);
+    EXPECT_EXIT(
+        {
+            int first = rtSetDevice(0);
+            setenv("MCS_CONFIG", path_.c_str(), 1);
+            int second = rtSetDevice(0);
+            _exit(first == -1 && second == -1 ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0), "");
 }
 
 TEST_F(EarlyInterceptTest, SetDeviceRejectsUnknownPhysicalCoreCount)
@@ -152,14 +162,14 @@ TEST_F(EarlyInterceptTest, SetDeviceRejectsUnknownPhysicalCoreCount)
     path_ = WriteConfig(ConfigContent("/mcs-no-core-unused"));
     setenv("MCS_CONFIG", path_.c_str(), 1);
     g_stub_physical_aicube = 0;
-    EXPECT_EQ(rtSetDevice(0), -1);
+    EXPECT_EXIT({ _exit(rtSetDevice(0) == -1 ? 0 : 1); }, ::testing::ExitedWithCode(0), "");
 }
 
 TEST_F(EarlyInterceptTest, SetDeviceRejectsSharedMemoryFailure)
 {
     path_ = WriteConfig(ConfigContent("invalid/shm-name"));
     setenv("MCS_CONFIG", path_.c_str(), 1);
-    EXPECT_EQ(rtSetDevice(0), -1);
+    EXPECT_EXIT({ _exit(rtSetDevice(0) == -1 ? 0 : 1); }, ::testing::ExitedWithCode(0), "");
 }
 
 TEST_F(EarlyInterceptTest, DeviceInfoLoadsRuntimeBeforeInitialization)

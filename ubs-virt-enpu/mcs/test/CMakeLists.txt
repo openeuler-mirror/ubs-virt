@@ -14,6 +14,7 @@ include(${PROJECT_SOURCE_DIR}/scripts/cmake/gtest.cmake)
 
 set(MCS_TEST_SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mcs_config.c
+    ${PROJECT_SOURCE_DIR}/src/mcs_dcmi.c
     ${PROJECT_SOURCE_DIR}/src/mcs_device.c
     ${PROJECT_SOURCE_DIR}/src/mcs_log.c
     ${PROJECT_SOURCE_DIR}/src/mcs_mem.c
@@ -27,7 +28,6 @@ set(MCS_TEST_SRC_FILES
 set(MCS_TESTCASE_FILES
     testcase/config_test.cpp
     testcase/device_test.cpp
-    testcase/mem_limiter_test.cpp
     testcase/sched_test.cpp
     testcase/log_test.cpp
     testcase/rtapi_test.cpp
@@ -39,6 +39,7 @@ function(configure_mcs_test target)
         ${PROJECT_SOURCE_DIR}/src
         ${PROJECT_SOURCE_DIR}/common
         ${CMAKE_CURRENT_SOURCE_DIR}/stub
+        ${PROJECT_SOURCE_DIR}/../common/include
     )
     target_link_libraries(${target} PRIVATE
         gtest
@@ -48,7 +49,7 @@ function(configure_mcs_test target)
         dl
         c_sec
     )
-    target_compile_definitions(${target} PRIVATE _GNU_SOURCE)
+    target_compile_definitions(${target} PRIVATE _GNU_SOURCE MCS_TEST MCS_DCMI_TEST_STUBS ENPU_DCMI_TEST_STUBS)
     target_compile_options(${target} PRIVATE
         -Wall -Wextra -Wformat-nonliteral -Wformat-security -Wformat-y2k -Wfloat-equal
         $<$<COMPILE_LANGUAGE:C>:-std=gnu11>
@@ -74,17 +75,23 @@ add_executable(mcs_test
     ${MCS_TEST_SRC_FILES}
     ${MCS_TESTCASE_FILES}
     stub/runtime_stub.c
+    stub/dcmi_stub.c
 )
 configure_mcs_test(mcs_test)
 target_compile_definitions(mcs_test PRIVATE MCS_TEST_MAIN_SUITE)
 
 add_executable(mcs_memory_test
     ${PROJECT_SOURCE_DIR}/src/mcs_config.c
+    ${PROJECT_SOURCE_DIR}/src/mcs_dcmi.c
     ${PROJECT_SOURCE_DIR}/src/mcs_log.c
     ${PROJECT_SOURCE_DIR}/src/mcs_mem.c
+    ${PROJECT_SOURCE_DIR}/src/mcs_rtapi.c
+    ${PROJECT_SOURCE_DIR}/common/hook.c
     ${PROJECT_SOURCE_DIR}/common/mem_limiter.c
     ${PROJECT_SOURCE_DIR}/common/memory.c
+    testcase/mem_limiter_test.cpp
     testcase/memory_test.cpp
     stub/runtime_stub.c
+    stub/dcmi_stub.c
 )
 configure_mcs_test(mcs_memory_test)

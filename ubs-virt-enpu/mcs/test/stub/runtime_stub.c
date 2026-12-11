@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "ascend_compat.h"
+#include "dcmi_stub.h"
 #include "mcs_device.h"
 #include "mcs_rtapi.h"
 
@@ -31,9 +32,11 @@ int g_stub_res_return = 88;
 int g_stub_malloc_return = 0;
 int g_stub_free_return = 0;
 int g_stub_set_device_calls = 0;
+int32_t g_stub_first_set_device_id = -1;
 uint32_t g_stub_physical_aicube = 32;
 uint32_t g_stub_physical_aivector = 16;
 uint32_t g_stub_res_value = 99;
+const char *g_stub_soc_version = "Ascend910B4";
 
 void reset_runtime_stub(void)
 {
@@ -49,9 +52,12 @@ void reset_runtime_stub(void)
     g_stub_malloc_return = 0;
     g_stub_free_return = 0;
     g_stub_set_device_calls = 0;
+    g_stub_first_set_device_id = -1;
     g_stub_physical_aicube = 32;
     g_stub_physical_aivector = 16;
     g_stub_res_value = 99;
+    g_stub_soc_version = "Ascend910B4";
+    reset_dcmi_stub();
 }
 
 void *__wrap_dlopen(const char *filename, int flags)
@@ -67,10 +73,25 @@ static rtError_t stub_generic(void)
     return 0;
 }
 
+static rtError_t stub_rtGetSocVersion(char *socVersion, size_t size)
+{
+    if (socVersion == NULL || size == 0) {
+        return -1;
+    }
+    size_t len = strlen(g_stub_soc_version);
+    if (len >= size) {
+        return -1;
+    }
+    memcpy(socVersion, g_stub_soc_version, len + 1);
+    return 0;
+}
+
 #ifdef MCS_TEST_MAIN_SUITE
 static rtError_t stub_rtSetDevice(int32_t devId)
 {
-    (void)devId;
+    if (g_stub_set_device_calls == 0) {
+        g_stub_first_set_device_id = devId;
+    }
     g_stub_set_device_calls++;
     return g_stub_set_device_return;
 }
@@ -183,6 +204,7 @@ void *__wrap_dlsym(void *handle, const char *symbol)
         return (void *)(uintptr_t)(stub); \
     }
     MAP_SYMBOL("rtSetDevice", stub_rtSetDevice)
+    MAP_SYMBOL("rtGetSocVersion", stub_rtGetSocVersion)
     MAP_SYMBOL("rtGetDeviceInfo", stub_rtGetDeviceInfo)
     MAP_SYMBOL("rtGetAiCoreCount", stub_rtGetAiCoreCount)
     MAP_SYMBOL("rtKernelLaunch", stub_rtKernelLaunch)
@@ -204,6 +226,9 @@ void *__wrap_dlsym(void *handle, const char *symbol)
     MAP_SYMBOL("rtsGetResInCurrentThread", stub_rtsGetResInCurrentThread)
 #undef MAP_SYMBOL
 #else
+    if (strcmp(symbol, "rtGetSocVersion") == 0) {
+        return (void *)(uintptr_t)stub_rtGetSocVersion;
+    }
     if (strcmp(symbol, "rtMallocPhysical") == 0) {
         return (void *)(uintptr_t)stub_rtMallocPhysical;
     }
