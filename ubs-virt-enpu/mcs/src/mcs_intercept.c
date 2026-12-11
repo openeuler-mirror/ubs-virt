@@ -72,8 +72,7 @@ static void mcs_global_init_once(void)
     }
     int ret = mcs_load_config(config_path, &g_mcs_config);
     if (ret != 0) {
-        LOG_ERROR("Failed to load config from %s", MCS_CONFIG_PATH);
-        fprintf(stderr, "[MCS] init failed: cannot load config from %s\n", config_path);
+        LOG_ERROR("Failed to load config from %s", config_path);
         return;
     }
     g_vnpu_id = g_mcs_config.vnpu_id;
@@ -82,7 +81,6 @@ static void mcs_global_init_once(void)
      * already enforces [0, MCS_MAX_VNPU); never register with a bad id. */
     if (g_vnpu_id < 0 || g_vnpu_id >= MCS_MAX_VNPU) {
         LOG_ERROR("vNPU id %d out of range [0, %d)", g_vnpu_id, MCS_MAX_VNPU);
-        fprintf(stderr, "[MCS] init failed: virtual-npu-id %d out of range [0, %d)\n", g_vnpu_id, MCS_MAX_VNPU);
         return;
     }
 
@@ -111,7 +109,6 @@ static void mcs_global_init_once(void)
     }
     if (physical_aicube <= 0) {
         LOG_ERROR("Failed to get physical aicore count");
-        fprintf(stderr, "[MCS] init failed: cannot query physical aicore count (rtGetAiCoreCount/rtGetDeviceInfo)\n");
         return;
     }
     LOG_INFO("Physical aicube=%ld, aivector=%ld, aicore-quota=%d%%", (long)physical_aicube, (long)physical_aivector,
@@ -119,12 +116,10 @@ static void mcs_global_init_once(void)
 
     if (mcs_dcmi_soc_init() != 0 || mcs_dcmi_device_init(g_mcs_config.phy_npu_id) != 0) {
         LOG_ERROR("Failed to initialize DCMI memory usage queries");
-        fprintf(stderr, "[MCS] init failed: cannot initialize DCMI memory usage queries\n");
         return;
     }
     if (memory_limiter_init() != 0) {
         LOG_ERROR("Failed to initialize the memory limiter lock");
-        fprintf(stderr, "[MCS] init failed: cannot initialize the memory limiter lock\n");
         return;
     }
 
@@ -137,7 +132,6 @@ static void mcs_global_init_once(void)
     ret = mcs_shm_init(g_mcs_config.shm_id, &g_mcs_state);
     if (ret != 0) {
         LOG_ERROR("Failed to init shared memory");
-        fprintf(stderr, "[MCS] init failed: cannot init shared memory '%s'\n", g_mcs_config.shm_id);
         return;
     }
 
