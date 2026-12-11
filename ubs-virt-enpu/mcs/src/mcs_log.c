@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libgen.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <string.h>
@@ -89,6 +90,22 @@ static long get_file_size(const char *filepath)
     return st.st_size;
 }
 
+static void terminate_and_reap_process(pid_t pid)
+{
+    if (kill(pid, SIGKILL) != 0 && errno != ESRCH) {
+        perror("[eNPU] safe_exec: kill failed");
+    }
+
+    int status;
+    pid_t result;
+    do {
+        result = waitpid(pid, &status, 0);
+    } while (result < 0 && errno == EINTR);
+    if (result < 0 && errno != ECHILD) {
+        perror("[eNPU] safe_exec: waitpid failed after kill");
+    }
+}
+
 static int wait_process_timeout(pid_t pid, int timeout_sec)
 {
     struct timespec deadline;
@@ -100,12 +117,17 @@ static int wait_process_timeout(pid_t pid, int timeout_sec)
     while (result == 0) {
         result = waitpid(pid, &status, WNOHANG);
         if (result < 0) {
+            if (errno == EINTR) {
+                result = 0;
+                continue;
+            }
             return ENPU_FAIL;
         }
         if (result == 0) {
             struct timespec now;
             clock_gettime(CLOCK_REALTIME, &now);
             if (now.tv_sec > deadline.tv_sec || (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec)) {
+                terminate_and_reap_process(pid);
                 return ENPU_FAIL;
             }
             usleep(SAFE_EXEC_POLL_INTERVAL_US);
@@ -117,6 +139,13 @@ static int wait_process_timeout(pid_t pid, int timeout_sec)
     }
     return ENPU_SUCCESS;
 }
+
+#ifdef MCS_TEST
+int mcs_test_wait_process_timeout(pid_t pid, int timeout_sec)
+{
+    return wait_process_timeout(pid, timeout_sec);
+}
+#endif
 
 static int safe_exec_timeout(char *const argv[], int timeout_sec)
 {
