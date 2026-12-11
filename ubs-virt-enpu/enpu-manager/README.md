@@ -199,22 +199,22 @@ sudo rpm -e enpu-manager
 
 ### 方式三：手动安装（开发调试用）
 
-适合开发阶段反复迭代，不推荐生产环境。
+适合开发阶段反复迭代，不推荐生产环境。完成上面的源码编译后，在 `ubs-virt-enpu/enpu-manager` 目录执行：
 
 ```shell
-sudo cp standalone/build/output/enpu-manager /usr/bin/
-sudo cp standalone/build/output/enpu-cli /usr/bin/
+sudo install -D -m 0755 standalone/build/output/enpu-manager /usr/bin/enpu-manager
+sudo install -D -m 0755 standalone/build/output/enpu-cli /usr/bin/enpu-cli
+sudo install -D -m 0644 core/build/output/libenpu_manager.so.1.0.0 /opt/enpu/enpu-manager/lib/libenpu_manager.so.1.0.0
+sudo ln -sfn libenpu_manager.so.1.0.0 /opt/enpu/enpu-manager/lib/libenpu_manager.so.1
+sudo install -d -m 0750 /etc/enpu
 sudo cp config/enpu-manager.conf /etc/enpu/
-sudo cp deploy/enpu-manager.service /usr/lib/systemd/system
 
-# 若需要使用显存超分，还需部署 vCANN-RT 运行时
+# 需要在容器中使用软切分或显存超分时，部署配套的 vCANN-RT
 sudo install -D -m 0555 ../vcann-rt/build/libvruntime.so /opt/enpu/vcann-rt/lib/libvruntime.so
 sudo install -D -m 0500 ../vcann-rt/build/enpu-monitor /opt/enpu/vcann-rt/tools/enpu-monitor
-
-sudo systemctl daemon-reload
 ```
 
-手动安装时系统未自动装入 `libcjson` 等运行时依赖，需自行解决（安装对应软件包或将 `.so` 路径加入 `LD_LIBRARY_PATH`）。
+已有配置时请保留并核对 `/etc/enpu/enpu-manager.conf`，不要直接覆盖。手动安装不会自动安装依赖或注册 systemd 服务；需保证 `libcjson`、CANN 和 Driver 等运行时依赖可用，然后按[手动启动](#方式二手动启动)执行。
 
 ## 配置文件
 
@@ -288,34 +288,49 @@ systemctl status enpu-manager.service --no-pager
 
 ### 方式二：手动启动
 
+以下命令在宿主机执行，以 root 权限运行。若已通过 systemd 启动了 enpu-manager，先执行 `sudo systemctl stop enpu-manager.service`，避免同时启动两个实例。
+
+**1. 准备配置和 Socket 目录。** 确认 `/etc/enpu/enpu-manager.conf` 已按安装步骤部署，并按需修改配置；首次验证不启用显存超分时，保持 `oversub-ratio` 为全 0。
+
 ```shell
 sudo install -d -m 0750 /run/enpu
-enpu-manager
 ```
 
-使用自定义 socket 路径时，先创建其父目录，并确保运行用户具有写权限。
+`/run` 下的目录在重启后可能不存在，手动启动前需重新准备。自定义 `socket_path` 时，创建对应父目录并确保运行用户有写权限。
 
-手动启动时，在命令前设置 `LD_LIBRARY_PATH` 即可为这次启动指定 CANN 运行时库目录。以下以 RPM 安装的二进制和 CANN 9.1.0 为例：
+**2. 在前台启动。** 按前文手动安装的文件位置执行，无需回到源码目录：
 
 ```shell
-LD_LIBRARY_PATH="/opt/enpu/enpu-manager/lib:/usr/local/Ascend/cann-9.1.0/lib64:/usr/local/Ascend/driver/lib64/driver" \
-  /opt/enpu/enpu-manager/bin/enpu-manager
+sudo env LD_LIBRARY_PATH=/opt/enpu/enpu-manager/lib:/usr/local/Ascend/cann/lib64:/usr/local/Ascend/driver/lib64/driver \
+  /usr/bin/enpu-manager
 ```
 
-请按实际安装位置替换 CANN 和 Driver 库目录。如果使用 DEB，请从示例中去掉 RPM 核心库目录，并执行 `/usr/bin/enpu-manager`。手动部署的 `libenpu_manager.so` 或 `libcjson.so.1` 位于动态加载器的搜索路径之外时，请在 `LD_LIBRARY_PATH` 中加入对应目录。
+命令会占用当前终端，看到 `REST API listening on Unix socket /run/enpu/enpu-manager.sock` 表示开始监听。日志默认位于 `/var/log/enpu-manager`。
 
-直接运行源码构建产物时，在 `ubs-virt-enpu/enpu-manager` 目录执行以下命令。它为本次启动加入核心库构建目录，并保留已有的库搜索路径。
+其他安装方式只需替换启动路径和库目录：
+
+- RPM：将 `/usr/bin/enpu-manager` 替换为 `/opt/enpu/enpu-manager/bin/enpu-manager`。
+- DEB：使用 `/usr/bin/enpu-manager`，从库路径中去掉 `/opt/enpu/enpu-manager/lib`。
+- CANN 不在默认位置时，将 `/usr/local/Ascend/cann/lib64` 替换为实际版本的 `lib64` 目录；Driver 或 `libcjson.so.1` 不在默认搜索路径时，也需加入对应目录。
+
+不安装、直接运行源码构建产物时，仍需先部署配置、准备 Socket 目录，然后在 `ubs-virt-enpu/enpu-manager` 目录执行：
 
 ```bash
-LD_LIBRARY_PATH="$PWD/core/build/output${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+sudo env LD_LIBRARY_PATH="$PWD/core/build/output:/usr/local/Ascend/cann/lib64:/usr/local/Ascend/driver/lib64/driver" \
   ./standalone/build/output/enpu-manager
 ```
 
-启动后通过下方 UDS 请求确认服务可用。
+**3. 在另一个终端验证接口。** 返回包含 `devices` 数组的 JSON，且设备列表与机器一致，说明服务可用；仅看到 Socket 文件不能证明服务正常。
+
+```shell
+sudo curl --unix-socket /run/enpu/enpu-manager.sock http://localhost/api/v1/devices
+```
+
+**4. 停止。** 在运行 enpu-manager 的终端按 `Ctrl+C`，等待进程退出。再次启动时重复第 2 步；手动启动的进程不由 systemd 管理，不能用 `systemctl status` 判断其状态。
 
 ### 验证部署成功
 
-- 通过 `systemctl status enpu-manager` 确认服务状态为 `active (running)`，并检查监听 socket 和服务日志。如出现 `configured oversub-ratio too large`，需调小 `/etc/enpu/enpu-manager.conf` 中的 `oversub-ratio` 后重启。
+- 使用 systemd 时，通过 `systemctl status enpu-manager` 确认服务状态为 `active (running)`；手动启动时检查启动终端和服务日志。如出现 `configured oversub-ratio too large`，需调小 `/etc/enpu/enpu-manager.conf` 中的 `oversub-ratio` 后重启。
 
 - 调用 REST API 查询设备列表，确认 enpu-manager 已正确识别节点上的物理 NPU：
 
@@ -1282,7 +1297,7 @@ vNPU 分配成功后，enpu-manager 会在宿主机侧生成 vCANN-RT 所需的�
 | `ENPU_ASCEND_DRIVER_PATH` | RPM / DEB 打包 | `/usr/local/Ascend` | 部署机器上包含 `driver` 子目录的目录，用于生成包内服务的 Driver 库路径。 |
 | `ASCEND_HOME_PATH` | RPM / DEB 打包 | `/usr/local/Ascend/cann` | 可选。指定 CANN 安装目录，打包脚本使用其 `lib64` 目录生成包内服务的 CANN 库路径。 |
 
-> 通过 RPM / DEB 包安装并使用 systemd 启动时，服务会设置 `LD_LIBRARY_PATH`。如需选择其他版本或从命令行直接启动，请参见[指定 CANN 运行时版本](#select-cann-runtime)。手动安装时需自行保证 `libenpu_manager.so`、`libcjson.so.1` 等可被加载。
+> 通过 RPM / DEB 包安装并使用 systemd 启动时，服务会设置 `LD_LIBRARY_PATH`。如需选择其他版本或从命令行直接启动，请参见[指定 CANN 运行时版本](#select-cann-runtime)。手动安装时需自行保证 `libenpu_manager.so.1`、`libcjson.so.1` 等可被加载。
 
 ## 约束
 
