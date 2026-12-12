@@ -124,8 +124,10 @@ static void test_check_swapped_triggers_swap_in(void)
     /* swap_in 走 rt_library_entry 函数表(见文件尾填表), 不经 vmm 直调桩, 此处不再断言 vmm 计数 */
     /* mock 桩状态与真实 shm_set_swapped 链路不通(独立测试无 mock 替换层), swapped 状态由下方 record 断言覆盖 */
 
-    memory_record_t *record = memory_tracker_find(tracker, test_ptr);
-    TEST_ASSERT_NE(record, NULL, "find should succeed");
+    pthread_mutex_lock(&tracker->lock);
+    bool found = memory_tracker_find(tracker, test_ptr) != NULL;
+    pthread_mutex_unlock(&tracker->lock);
+    TEST_ASSERT_EQ(found, true, "find should succeed");
     /* 测试环境无法注入 shm_state(get_shm_state 懒加载需真实共享内存), check_and_swap_in 在
      * swapped 探测处提前返回; record 级验证由 swap_executor_test 的完整链路断言覆盖 */
 

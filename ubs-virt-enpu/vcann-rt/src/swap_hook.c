@@ -106,7 +106,20 @@ int swap_hook_malloc_mem(swap_hook_t *hook, void **ptr, uint64_t size)
 
     swap_hook_drop_stale_record(hook, *ptr);
     ret = memory_tracker_add(hook->tracker, *ptr, size, handle, false);
-    CHECK_RETURN_ERROR_CODE(ret, "Memory tracker add record failed when malloc mem.");
+    if (ret != ENPU_SUCCESS) {
+        LOG_ERROR("Memory tracker add record failed when malloc mem, ret=%d.", ret);
+        int rc = RUNTIME_HOOK_CALL(rt_library_entry, rtUnmapMem, *ptr);
+        if (rc != ACL_RT_SUCCESS) {
+            LOG_ERROR("Unmap mem failed when rolling back malloc mem, ret=%d.", rc);
+        } else {
+            rc = RUNTIME_HOOK_CALL(rt_library_entry, rtFreePhysical, handle);
+            CHECK_COND_LOG_(rc != ACL_RT_SUCCESS, "Free physical failed when rolling back malloc mem, ret=%d.", rc);
+            rc = RUNTIME_HOOK_CALL(rt_library_entry, rtReleaseMemAddress, *ptr);
+            CHECK_COND_LOG_(rc != ACL_RT_SUCCESS, "Release va failed when rolling back malloc mem, ret=%d.", rc);
+        }
+        *ptr = NULL;
+        return ret;
+    }
 
     shm_state_t *state = get_shm_state();
     vnpu_shm_entry_t *entry = state != NULL ? shm_get_entry(state, get_vnpu_id()) : NULL;
@@ -129,9 +142,6 @@ int swap_hook_malloc_physical_mem(swap_hook_t *hook, rtDrvMemHandle handle, uint
         return ENPU_FAIL;
     }
 
-    swap_hook_drop_stale_record(hook, handle);
-    int ret = memory_tracker_add(hook->tracker, handle, size, handle, true);
-    CHECK_RETURN_ERROR_CODE(ret, "Memory tracker add record failed when malloc physical mem.");
     rtDrvMemProp_t rtProp = {};
     rtProp.side = prop->side;
     rtProp.devid = prop->devid;
@@ -139,8 +149,24 @@ int swap_hook_malloc_physical_mem(swap_hook_t *hook, rtDrvMemHandle handle, uint
     rtProp.pg_type = prop->pg_type;
     rtProp.mem_type = prop->mem_type;
     rtProp.reserve = prop->reserve;
-    ret = memory_tracker_add_handle_record(hook->tracker, handle, size, rtProp, flags);
-    CHECK_RETURN_ERROR_CODE(ret, "Memory tracker add handle record failed when malloc physical mem.");
+    pthread_mutex_lock(&hook->tracker->lock);
+    swap_hook_drop_stale_record(hook, handle);
+    int ret = memory_tracker_add_handle_record(hook->tracker, handle, size, rtProp, flags);
+    if (ret != ENPU_SUCCESS) {
+        pthread_mutex_unlock(&hook->tracker->lock);
+        LOG_ERROR("Failed to register physical memory handle attributes, ret=%d.", ret);
+        return ret;
+    }
+
+    ret = memory_tracker_add(hook->tracker, handle, size, handle, true);
+    if (ret != ENPU_SUCCESS) {
+        LOG_ERROR("Failed to register physical memory record, ret=%d.", ret);
+        /* 刚插入的句柄属性在表头，持锁删除只会撤销本次登记。 */
+        int rc = memory_tracker_remove_handle_record(hook->tracker, handle);
+        pthread_mutex_unlock(&hook->tracker->lock);
+        CHECK_COND_LOG_(rc != ENPU_SUCCESS, "Failed to roll back physical memory handle attributes, rc=%d.", rc);
+        return ret;
+    }
 
     shm_state_t *state = get_shm_state();
     vnpu_shm_entry_t *entry = state != NULL ? shm_get_entry(state, get_vnpu_id()) : NULL;
@@ -152,6 +178,7 @@ int swap_hook_malloc_physical_mem(swap_hook_t *hook, rtDrvMemHandle handle, uint
         atomic_fetch_add(&entry->hbm_used, size);
     }
 
+    pthread_mutex_unlock(&hook->tracker->lock);
     return ENPU_SUCCESS;
 }
 
@@ -411,21 +438,29 @@ int swap_hook_free_physical_mem(swap_hook_t *hook, rtDrvMemHandle handle)
 }
 
 int swap_hook_map_mem(swap_hook_t *hook, void *devPtr, size_t size, size_t offset, rtDrvMemHandle *handle,
-                      uint64_t flags)
+                      uint64_t flags, MapRecordNode **added)
 {
+    if (added != NULL) {
+        *added = NULL;
+    }
     if (hook == NULL) {
         LOG_ERROR("Swap_hook_map_mem failed, hook is NULL");
         return ENPU_FAIL;
     }
 
-    memory_record_t *record = memory_tracker_find(hook->tracker, *handle);
+    memory_tracker_t *tracker = hook->tracker;
+    pthread_mutex_lock(&tracker->lock);
+    memory_record_t *record = memory_tracker_find(tracker, *handle);
     // prop为NULL时, 表示之前mallocPhysical申请的内存非Device内存, 所以不被记录
     if (record == NULL) {
+        pthread_mutex_unlock(&tracker->lock);
         return ENPU_SUCCESS;
     }
 
     *handle = record->handle;
-    return memory_tracker_add_map_record(hook->tracker, devPtr, size, offset, record->ptr, flags, record->gen);
+    int ret = memory_tracker_add_map_record(tracker, devPtr, size, offset, record->ptr, flags, record->gen, added);
+    pthread_mutex_unlock(&tracker->lock);
+    return ret;
 }
 
 int swap_hook_unmap_mem(swap_hook_t *hook, void *devPtr)

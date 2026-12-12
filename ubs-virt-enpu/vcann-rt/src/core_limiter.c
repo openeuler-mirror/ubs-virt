@@ -779,7 +779,11 @@ void check_and_borrow_timeslice(int owner)
             atomic_store(&g_monitor_init, true);
             pthread_t thread;
             int rc = pthread_create(&thread, NULL, npu_utilization_monitor_thread, NULL);
-            CHECK_ERROR_CODE(rc, "Failed to create npu_utilization_monitor_thread.");
+            if (rc != 0) {
+                LOG_ERROR("Failed to create npu_utilization_monitor_thread, error=%d.", rc);
+                atomic_store(&g_monitor_init, false);
+                return;
+            }
             pthread_detach(thread);
         }
     } else if (slide_window_check(owner)) { // Check and borrow timeslice

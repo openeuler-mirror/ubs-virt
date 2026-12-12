@@ -45,6 +45,7 @@ extern "C" {
 rtError_t rtFree(void *devPtr);
 rtError_t rtFreePhysical(rtDrvMemHandle handle);
 rtError_t rtMapMem(void *devPtr, size_t size, size_t offset, rtDrvMemHandle handle, uint64_t flags);
+rtError_t aclrtMapMemImpl(void *virPtr, size_t size, size_t offset, aclrtDrvMemHandle handle, uint64_t flags);
 rtError_t rtUnmapMem(void *devPtr);
 rtError_t rtMemcpy(void *dst, uint64_t destMax, const void *src, uint64_t cnt, rtMemcpyKind_t kind);
 rtError_t rtsPointerGetAttributes(const void *ptr, rtPtrAttributes_t *attributes);
@@ -131,6 +132,11 @@ rtError_t stub_swap_reserve_address(void **ptr, size_t size, uint32_t offset, vo
 rtError_t stub_swap_ok_no_arg(void)
 {
     return RT_ERROR_NONE;
+}
+
+rtError_t stub_swap_map_failure(void *, size_t, size_t, rtDrvMemHandle, uint64_t)
+{
+    return RT_ERROR_INVALID_VALUE;
 }
 
 rtError_t stub_swap_set_memcpy_desc(rtMemcpyDesc_t desc, rtMemcpyKind, void *, void *, size_t, rtMemcpyConfig_t *)
@@ -370,10 +376,14 @@ TEST_F(SwapModuleTest, TrackerExpandByAdd)
     EXPECT_EQ(memory_tracker_add(tracker, (void *)(intptr_t)0x100, 64, (rtDrvMemHandle)(intptr_t)0x200, false),
               ENPU_SUCCESS);
     EXPECT_GE(tracker->capacity, (size_t)4);
+    pthread_mutex_lock(&tracker->lock);
     EXPECT_EQ(memory_tracker_find(tracker, (void *)(intptr_t)0x100)->size, (uint64_t)64);
+    pthread_mutex_unlock(&tracker->lock);
     /* 直接调用扩容: 仅重建数组容量 */
     EXPECT_EQ(memory_tracker_expand(tracker, 2), ENPU_SUCCESS);
     EXPECT_EQ(memory_tracker_expand(tracker, 0), ENPU_FAIL);
+    MOCKER(hashmap_put).stubs().will(returnValue(-1));
+    EXPECT_EQ(memory_tracker_expand(tracker, 4), ENPU_FAIL);
     EXPECT_EQ(memory_tracker_destroy(tracker), ENPU_SUCCESS);
 }
 
@@ -422,9 +432,9 @@ TEST_F(SwapModuleTest, TrackerMapAndHandleRecords)
 
     /* map 记录: 增/查/删 */
     EXPECT_EQ(memory_tracker_add_map_record(tracker, (void *)(intptr_t)0x5000, 4096, 256,
-                                            (rtDrvMemHandle)(intptr_t)0x3000, 0x11, 1),
+                                            (rtDrvMemHandle)(intptr_t)0x3000, 0x11, 1, nullptr),
               ENPU_SUCCESS);
-    EXPECT_EQ(memory_tracker_add_map_record(nullptr, nullptr, 0, 0, nullptr, 0, 0), ENPU_FAIL);
+    EXPECT_EQ(memory_tracker_add_map_record(nullptr, nullptr, 0, 0, nullptr, 0, 0, nullptr), ENPU_FAIL);
     void *va = nullptr;
     EXPECT_EQ(memory_tracker_get_map_va(tracker, (rtDrvMemHandle)(intptr_t)0x3000, 1, &va), ENPU_SUCCESS);
     EXPECT_EQ(va, (void *)(intptr_t)0x5000);
@@ -484,16 +494,20 @@ TEST_F(SwapModuleTest, TrackerMapRecordGenerationIsolation)
     rtDrvMemHandle handle = (rtDrvMemHandle)(intptr_t)0x4f5f4eb0;
 
     ASSERT_EQ(memory_tracker_add(tracker, handle, 4096, handle, true), ENPU_SUCCESS);
+    pthread_mutex_lock(&tracker->lock);
     uint64_t genA = memory_tracker_find(tracker, handle)->gen;
-    ASSERT_EQ(memory_tracker_add_map_record(tracker, (void *)(intptr_t)0x10000, 4096, 0, handle, 0, genA),
+    pthread_mutex_unlock(&tracker->lock);
+    ASSERT_EQ(memory_tracker_add_map_record(tracker, (void *)(intptr_t)0x10000, 4096, 0, handle, 0, genA, nullptr),
               ENPU_SUCCESS);
     ASSERT_EQ(memory_tracker_remove(tracker, handle), ENPU_SUCCESS);
 
     /* 第二代分配复用同一 handle 值 */
     ASSERT_EQ(memory_tracker_add(tracker, handle, 4096, handle, true), ENPU_SUCCESS);
+    pthread_mutex_lock(&tracker->lock);
     uint64_t genB = memory_tracker_find(tracker, handle)->gen;
+    pthread_mutex_unlock(&tracker->lock);
     ASSERT_NE(genA, genB);
-    ASSERT_EQ(memory_tracker_add_map_record(tracker, (void *)(intptr_t)0x20000, 4096, 0, handle, 0, genB),
+    ASSERT_EQ(memory_tracker_add_map_record(tracker, (void *)(intptr_t)0x20000, 4096, 0, handle, 0, genB, nullptr),
               ENPU_SUCCESS);
 
     void *va = nullptr;
@@ -751,7 +765,7 @@ TEST_F(SwapModuleTest, SwapHookParamErrors)
     EXPECT_EQ(swap_hook_check_and_swap_in(nullptr), ENPU_SUCCESS); /* 未初始化降级: 透传 */
     EXPECT_EQ(swap_hook_free_mem(nullptr, (void *)(intptr_t)0x100), ENPU_FAIL);
     EXPECT_EQ(swap_hook_free_physical_mem(nullptr, (rtDrvMemHandle)(intptr_t)0x100), ENPU_FAIL);
-    EXPECT_EQ(swap_hook_map_mem(nullptr, nullptr, 0, 0, nullptr, 0), ENPU_FAIL);
+    EXPECT_EQ(swap_hook_map_mem(nullptr, nullptr, 0, 0, nullptr, 0, nullptr), ENPU_FAIL);
     EXPECT_EQ(swap_hook_unmap_mem(nullptr, nullptr), ENPU_FAIL);
     EXPECT_EQ(swap_hook_malloc_mem(nullptr, nullptr, 0), ENPU_FAIL);
     EXPECT_EQ(swap_hook_destroy(nullptr), ENPU_FAIL);
@@ -817,7 +831,9 @@ TEST_F(SwapModuleTest, SwapHookMallocAndMapMem)
     uint64_t size = 4096;
     EXPECT_EQ(swap_hook_malloc_mem(hook, &ptr, size), ENPU_SUCCESS);
     EXPECT_NE(ptr, nullptr);
+    pthread_mutex_lock(&hook->tracker->lock);
     EXPECT_EQ(memory_tracker_find(hook->tracker, ptr)->size, size);
+    pthread_mutex_unlock(&hook->tracker->lock);
 
     /* 物理内存路径: handle 记录 + prop 记录 */
     rtDrvMemHandle handle = (rtDrvMemHandle)(intptr_t)0x3000;
@@ -825,20 +841,23 @@ TEST_F(SwapModuleTest, SwapHookMallocAndMapMem)
     (void)memset_s(&prop, sizeof(prop), 0, sizeof(prop));
     prop.side = ACL_MEM_LOCATION_TYPE_DEVICE;
     EXPECT_EQ(swap_hook_malloc_physical_mem(hook, handle, 8192, &prop, 0), ENPU_SUCCESS);
+    pthread_mutex_lock(&hook->tracker->lock);
     EXPECT_NE(memory_tracker_find(hook->tracker, handle), nullptr);
+    pthread_mutex_unlock(&hook->tracker->lock);
 
     /* 映射路径: 已记录的 handle 命中, 生成 map 记录 */
     rtDrvMemHandle mapHandle = handle;
-    EXPECT_EQ(swap_hook_map_mem(hook, (void *)(intptr_t)0x8000, 4096, 0, &mapHandle, 0x33), ENPU_SUCCESS);
+    EXPECT_EQ(swap_hook_map_mem(hook, (void *)(intptr_t)0x8000, 4096, 0, &mapHandle, 0x33, nullptr), ENPU_SUCCESS);
     void *va = nullptr;
-    EXPECT_EQ(
-        memory_tracker_get_map_va(hook->tracker, mapHandle, memory_tracker_find(hook->tracker, mapHandle)->gen, &va),
-        ENPU_SUCCESS);
+    pthread_mutex_lock(&hook->tracker->lock);
+    uint64_t gen = memory_tracker_find(hook->tracker, mapHandle)->gen;
+    pthread_mutex_unlock(&hook->tracker->lock);
+    EXPECT_EQ(memory_tracker_get_map_va(hook->tracker, mapHandle, gen, &va), ENPU_SUCCESS);
     EXPECT_EQ(va, (void *)(intptr_t)0x8000);
 
     /* 未记录的 handle: 视为非 Device 内存, 直接成功 */
     rtDrvMemHandle unknown = (rtDrvMemHandle)(intptr_t)0x9999;
-    EXPECT_EQ(swap_hook_map_mem(hook, (void *)(intptr_t)0x9000, 0, 0, &unknown, 0), ENPU_SUCCESS);
+    EXPECT_EQ(swap_hook_map_mem(hook, (void *)(intptr_t)0x9000, 0, 0, &unknown, 0, nullptr), ENPU_SUCCESS);
 
     /* 解除映射 */
     EXPECT_EQ(swap_hook_unmap_mem(hook, (void *)(intptr_t)0x8000), ENPU_SUCCESS);
@@ -847,6 +866,77 @@ TEST_F(SwapModuleTest, SwapHookMallocAndMapMem)
     EXPECT_EQ(swap_hook_free_mem(hook, (void *)(intptr_t)0x7777), ENPU_FAIL);
     /* free_physical: 未记录的 handle -> 透传底层返回 */
     EXPECT_EQ(swap_hook_free_physical_mem(hook, (rtDrvMemHandle)(intptr_t)0x8888), RT_ERROR_NONE);
+}
+
+TEST_F(SwapModuleTest, FailedTrackerExpansionRollsBackMalloc)
+{
+    void *base = nullptr;
+    swap_executor_t *executor = swap_executor_create_ref(&base);
+    ASSERT_NE(executor, nullptr);
+    memory_tracker_t *tracker = memory_tracker_create(2);
+    EXPECT_NE(tracker, nullptr);
+    if (tracker == nullptr) {
+        swap_executor_destroy(executor);
+        return;
+    }
+    swap_hook_t hook = {kVnpuId, executor, tracker};
+    MOCKER(hashmap_create).stubs().will(returnValue(static_cast<HashMap *>(nullptr)));
+
+    void *ptr = nullptr;
+    EXPECT_EQ(swap_hook_malloc_mem(&hook, &ptr, 4096), ENPU_FAIL);
+    EXPECT_EQ(ptr, nullptr);
+    EXPECT_EQ(tracker->count, 0u);
+
+    rtDrvMemHandle handle = (rtDrvMemHandle)(intptr_t)0x4800;
+    rtDrvMemProp_t prop = {};
+    EXPECT_EQ(swap_hook_malloc_physical_mem(&hook, handle, 4096, &prop, 0), ENPU_FAIL);
+    EXPECT_EQ(tracker->count, 0u);
+    EXPECT_EQ(tracker->handle_record_head->next, nullptr);
+
+    EXPECT_EQ(memory_tracker_destroy(tracker), ENPU_SUCCESS);
+    EXPECT_EQ(swap_executor_destroy(executor), ENPU_SUCCESS);
+}
+
+TEST_F(SwapModuleTest, FailedMapKeepsExistingMappingRecord)
+{
+    swap_hook_t *hook = swap_hook_get_global();
+    ASSERT_NE(hook, nullptr);
+    memory_tracker_t *tracker = hook->tracker;
+    void *va = (void *)(intptr_t)0x8200;
+    rtDrvMemHandle handle = (rtDrvMemHandle)(intptr_t)0x4800;
+    ASSERT_EQ(memory_tracker_add(tracker, handle, 4096, handle, true), ENPU_SUCCESS);
+
+    pthread_mutex_lock(&tracker->lock);
+    uint64_t gen = memory_tracker_find(tracker, handle)->gen;
+    pthread_mutex_unlock(&tracker->lock);
+    ASSERT_EQ(memory_tracker_add_map_record(tracker, va, 4096, 0, handle, 0, gen + 1, nullptr), ENPU_SUCCESS);
+
+    void *rtMap = rt_library_entry[HOOK_rtMapMem].func_ptr;
+    void *aclMap = rt_library_entry[HOOK_aclrtMapMemImpl].func_ptr;
+    bool enabled = get_aclrt_impl_hook_enable();
+    rt_library_entry[HOOK_rtMapMem].func_ptr = (void *)stub_swap_map_failure;
+    rt_library_entry[HOOK_aclrtMapMemImpl].func_ptr = (void *)stub_swap_map_failure;
+    set_aclrt_impl_hook_enable(true);
+
+    EXPECT_EQ(rtMapMem(va, 4096, 0, handle, 0), RT_ERROR_INVALID_VALUE);
+    void *mappedVa = nullptr;
+    EXPECT_EQ(memory_tracker_get_map_va(tracker, handle, gen, &mappedVa), ENPU_SUCCESS);
+    EXPECT_EQ(mappedVa, nullptr);
+    EXPECT_EQ(aclrtMapMemImpl(va, 4096, 0, handle, 0), RT_ERROR_INVALID_VALUE);
+    EXPECT_EQ(memory_tracker_get_map_va(tracker, handle, gen, &mappedVa), ENPU_SUCCESS);
+    EXPECT_EQ(mappedVa, nullptr);
+
+    rtDrvMemHandle unknown = (rtDrvMemHandle)(intptr_t)0x4801;
+    EXPECT_EQ(rtMapMem(va, 4096, 0, unknown, 0), RT_ERROR_INVALID_VALUE);
+    EXPECT_EQ(aclrtMapMemImpl(va, 4096, 0, unknown, 0), RT_ERROR_INVALID_VALUE);
+    EXPECT_EQ(memory_tracker_get_map_va(tracker, handle, gen + 1, &mappedVa), ENPU_SUCCESS);
+    EXPECT_EQ(mappedVa, va);
+
+    set_aclrt_impl_hook_enable(enabled);
+    rt_library_entry[HOOK_aclrtMapMemImpl].func_ptr = aclMap;
+    rt_library_entry[HOOK_rtMapMem].func_ptr = rtMap;
+    EXPECT_EQ(memory_tracker_remove_map_record(tracker, va), ENPU_SUCCESS);
+    EXPECT_EQ(memory_tracker_remove(tracker, handle), ENPU_SUCCESS);
 }
 
 /* 部分换入成功后释放该记录: 其字节尚未加回 hbm_used, free 不得再扣一次 */
@@ -871,10 +961,15 @@ TEST_F(SwapModuleTest, SwapHookFreePendingRestoreNoUnderflow)
     /* 模拟: 该块已随换出扣减 hbm_used, 本轮换入成功但尚未把字节加回 */
     myEntry->hbm_used.fetch_sub(size);
     vnpuEntry->hbm_used.fetch_sub(size);
+    pthread_mutex_lock(&hook->tracker->lock);
     memory_record_t *record = memory_tracker_find(hook->tracker, handle);
-    ASSERT_NE(record, nullptr);
-    record->restore_pending = true;
-    hook->tracker->pending_restore_bytes += size;
+    bool found = record != nullptr;
+    if (found) {
+        record->restore_pending = true;
+        hook->tracker->pending_restore_bytes += size;
+    }
+    pthread_mutex_unlock(&hook->tracker->lock);
+    ASSERT_TRUE(found);
 
     uint64_t procBefore = myEntry->hbm_used.load();
     uint64_t vnpuBefore = vnpuEntry->hbm_used.load();
@@ -933,8 +1028,10 @@ TEST_F(SwapModuleTest, SwapHookDeepSwapIn)
     (void)memset_s(&prop, sizeof(prop), 0, sizeof(prop));
     prop.side = ACL_MEM_LOCATION_TYPE_DEVICE;
     ASSERT_EQ(memory_tracker_add_handle_record(hook->tracker, handleB, 1024, prop, 0), ENPU_SUCCESS);
-    ASSERT_EQ(memory_tracker_add_map_record(hook->tracker, (void *)(intptr_t)0x8100, 1024, 0, handleB, 0,
-                                            memory_tracker_find(hook->tracker, ptrB)->gen),
+    pthread_mutex_lock(&hook->tracker->lock);
+    uint64_t gen = memory_tracker_find(hook->tracker, ptrB)->gen;
+    pthread_mutex_unlock(&hook->tracker->lock);
+    ASSERT_EQ(memory_tracker_add_map_record(hook->tracker, (void *)(intptr_t)0x8100, 1024, 0, handleB, 0, gen, nullptr),
               ENPU_SUCCESS);
 
     /* 单容器多进程: 标记本进程槽位已换出, 触发换入全流程.
@@ -946,8 +1043,10 @@ TEST_F(SwapModuleTest, SwapHookDeepSwapIn)
     shm_set_process_swapped(state, kVnpuId, slot, true);
     uint64_t usedBefore = state->entries[kVnpuId].hbm_used.load();
     EXPECT_EQ(swap_hook_check_and_swap_in(hook), ENPU_SUCCESS);
+    pthread_mutex_lock(&hook->tracker->lock);
     EXPECT_FALSE(memory_tracker_find(hook->tracker, ptrA)->is_swapped);
     EXPECT_FALSE(memory_tracker_find(hook->tracker, ptrB)->is_swapped);
+    pthread_mutex_unlock(&hook->tracker->lock);
     /* 恢复量按实际换入成功的记录大小累加(2048 + 1024), 完成后加回 hbm_used 并清除换出标志 */
     EXPECT_FALSE(shm_get_process_swapped(state, kVnpuId, slot));
     EXPECT_EQ(state->entries[kVnpuId].hbm_used.load(), usedBefore + 3072);
@@ -983,7 +1082,11 @@ TEST_F(SwapModuleTest, MonitorThreadSwapOut)
     set_last_seen_cmd_seq(0);
     state->swap_cmd.cmd_seq.store(1);
     state->swap_cmd.refcount.store(1);
-    state->entries[kVnpuId].processes[slot].ack_pending_seq.store(1);
+    auto &process = state->entries[kVnpuId].processes[slot];
+    /* 模拟 enpu-manager 在发布换出命令前为本进程预留测试换出池。 */
+    process.swap_offset = 0;
+    process.swap_size.store(kSwapBufferSize);
+    process.ack_pending_seq.store(1);
     state->swap_cmd.action = SWAP_ACTION_OUT;
 
     usleep(300000); /* 等待轮询线程消费换出命令 */
@@ -992,7 +1095,9 @@ TEST_F(SwapModuleTest, MonitorThreadSwapOut)
     EXPECT_EQ(state->swap_cmd.refcount.load(), 0);
     EXPECT_EQ(state->entries[kVnpuId].processes[slot].ack_pending_seq.load(), (uint64_t)0);
     EXPECT_TRUE(shm_get_process_swapped(state, kVnpuId, slot));
+    pthread_mutex_lock(&hook->tracker->lock);
     EXPECT_TRUE(memory_tracker_find(hook->tracker, ptrC)->is_swapped);
+    pthread_mutex_unlock(&hook->tracker->lock);
 }
 
 /* cmd_seq 去重: 序号与 last_seen 相同时监控线程跳过, 不换出/不递减 refcount/不置 completed */
@@ -1021,7 +1126,9 @@ TEST_F(SwapModuleTest, MonitorCmdSeqDedup)
     usleep(300000);
     EXPECT_FALSE(state->swap_cmd.completed.load());
     EXPECT_EQ(state->swap_cmd.refcount.load(), 1);
+    pthread_mutex_lock(&hook->tracker->lock);
     EXPECT_FALSE(memory_tracker_find(hook->tracker, ptrD)->is_swapped);
+    pthread_mutex_unlock(&hook->tracker->lock);
 
     /* 复位共享命令, 避免影响后续用例 */
     state->swap_cmd.action = SWAP_ACTION_NONE;

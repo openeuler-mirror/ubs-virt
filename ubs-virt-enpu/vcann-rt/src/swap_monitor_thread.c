@@ -42,6 +42,21 @@ static void swap_ack_and_decrement(swap_monitor_thread_t *mon_thread, int32_t cm
     }
 }
 
+static bool swap_records_fit(memory_record_t **records, int count, uint64_t remaining)
+{
+    for (int i = 0; i < count; i++) {
+        const memory_record_t *record = records[i];
+        if (record == NULL || record->ptr == NULL || record->is_swapped) {
+            continue;
+        }
+        if (record->size > remaining) {
+            return false;
+        }
+        remaining -= record->size;
+    }
+    return true;
+}
+
 static void *swap_monitor_thread_func(void *arg)
 {
     swap_monitor_thread_t *mon_thread = (swap_monitor_thread_t *)arg;
@@ -140,6 +155,17 @@ static void *swap_monitor_thread_func(void *arg)
                     if (records != NULL) {
                         free(records);
                     }
+                    pthread_mutex_unlock(&mon_thread->tracker->lock);
+                    swap_ack_and_decrement(mon_thread, cmd_vnpu_id, current_seq);
+                    usleep(mon_thread->poll_interval_ms * 1000);
+                    continue;
+                }
+
+                uint64_t reserved_size = atomic_load(&my_entry->swap_size);
+                if (!swap_records_fit(records, count, reserved_size)) {
+                    LOG_WARN("Swap out skipped: records exceed reserved capacity, vnpu_id=%d slot=%d reserved=%lu",
+                             cmd_vnpu_id, my_slot, (unsigned long)reserved_size);
+                    free(records);
                     pthread_mutex_unlock(&mon_thread->tracker->lock);
                     swap_ack_and_decrement(mon_thread, cmd_vnpu_id, current_seq);
                     usleep(mon_thread->poll_interval_ms * 1000);

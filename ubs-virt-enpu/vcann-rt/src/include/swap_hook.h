@@ -41,8 +41,9 @@ int swap_hook_malloc_physical_mem(swap_hook_t *hook, rtDrvMemHandle handle, uint
 int swap_hook_check_and_swap_in(swap_hook_t *hook);
 int swap_hook_free_mem(swap_hook_t *hook, void *ptr);
 int swap_hook_free_physical_mem(swap_hook_t *hook, rtDrvMemHandle handle);
+/* 请求返回新增节点时，调用方须持有 tracker->lock，直到映射完成或回滚。 */
 int swap_hook_map_mem(swap_hook_t *hook, void *devPtr, size_t size, size_t offset, rtDrvMemHandle *handle,
-                      uint64_t flags);
+                      uint64_t flags, MapRecordNode **added);
 int swap_hook_unmap_mem(swap_hook_t *hook, void *devPtr);
 
 int swap_hook_global_init(int vnpu_id);

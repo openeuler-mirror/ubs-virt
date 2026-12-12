@@ -467,9 +467,21 @@ RUNTIME_HOOK_DEFINE(rtMapMem, void *devPtr, size_t size, size_t offset, rtDrvMem
     }
     int ret = swap_hook_check_and_swap_in(swap_hook);
     CHECK_RETURN_ERROR_CODE(ret, "Swap hook check and swap in failed when rtMapMem.");
-    ret = swap_hook_map_mem(swap_hook, devPtr, size, offset, &handle, flags);
-    CHECK_RETURN_ERROR_CODE(ret, "Swap hook map mem failed when rtMapMem.");
-    return RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, devPtr, size, offset, handle, flags);
+    MapRecordNode *added = NULL;
+    pthread_mutex_lock(&swap_hook->tracker->lock);
+    ret = swap_hook_map_mem(swap_hook, devPtr, size, offset, &handle, flags, &added);
+    if (ret != ENPU_SUCCESS) {
+        pthread_mutex_unlock(&swap_hook->tracker->lock);
+        LOG_ERROR("Swap hook map mem failed when rtMapMem.");
+        return ret;
+    }
+    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, devPtr, size, offset, handle, flags);
+    if (ret != ACL_RT_SUCCESS) {
+        LOG_ERROR("Underlying rtMapMem call failed, ret=%d.", ret);
+        memory_tracker_rollback_map_record_locked(swap_hook->tracker, added);
+    }
+    pthread_mutex_unlock(&swap_hook->tracker->lock);
+    return ret;
 }
 
 RUNTIME_HOOK_DEFINE(aclrtMapMemImpl, void *virPtr, size_t size, size_t offset, aclrtDrvMemHandle handle, uint64_t flags)
@@ -488,9 +500,21 @@ RUNTIME_HOOK_DEFINE(aclrtMapMemImpl, void *virPtr, size_t size, size_t offset, a
     }
     int ret = swap_hook_check_and_swap_in(swap_hook);
     CHECK_RETURN_ERROR_CODE(ret, "Swap hook check and swap in failed when aclrtMapMemImpl.");
-    ret = swap_hook_map_mem(swap_hook, virPtr, size, offset, &handle, flags);
-    CHECK_RETURN_ERROR_CODE(ret, "Swap hook map mem failed when aclrtMapMemImpl.");
-    return RUNTIME_HOOK_CALL(rt_library_entry, aclrtMapMemImpl, virPtr, size, offset, handle, flags);
+    MapRecordNode *added = NULL;
+    pthread_mutex_lock(&swap_hook->tracker->lock);
+    ret = swap_hook_map_mem(swap_hook, virPtr, size, offset, &handle, flags, &added);
+    if (ret != ENPU_SUCCESS) {
+        pthread_mutex_unlock(&swap_hook->tracker->lock);
+        LOG_ERROR("Swap hook map mem failed when aclrtMapMemImpl.");
+        return ret;
+    }
+    ret = RUNTIME_HOOK_CALL(rt_library_entry, aclrtMapMemImpl, virPtr, size, offset, handle, flags);
+    if (ret != ACL_RT_SUCCESS) {
+        LOG_ERROR("Underlying aclrtMapMemImpl call failed, ret=%d.", ret);
+        memory_tracker_rollback_map_record_locked(swap_hook->tracker, added);
+    }
+    pthread_mutex_unlock(&swap_hook->tracker->lock);
+    return ret;
 }
 
 RUNTIME_HOOK_DEFINE(rtUnmapMem, void *devPtr)

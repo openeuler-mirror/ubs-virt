@@ -173,6 +173,11 @@ int enpu_config_info_init()
     } else {
         CHECK_RETURN_RANGE_INT((size_t)config.memory_request, 1, max_memory_quota);
         CHECK_RETURN_RANGE_INT((size_t)config.memory_limit, 1, max_memory_quota);
+        if (config.memory_request > config.memory_limit) {
+            LOG_ERROR("memory-request must be <= memory-limit: request=%llu, limit=%llu",
+                      (unsigned long long)config.memory_request, (unsigned long long)config.memory_limit);
+            return ENPU_FAIL;
+        }
         g_npu_info.mem_request_quota = config.memory_request * MB_TO_B;
         g_npu_info.mem_limit_quota = config.memory_limit * MB_TO_B;
     }

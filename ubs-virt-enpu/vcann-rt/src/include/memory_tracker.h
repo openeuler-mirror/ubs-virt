@@ -73,6 +73,7 @@ int memory_tracker_expand(memory_tracker_t *tracker, size_t new_capacity);
 
 int memory_tracker_add(memory_tracker_t *tracker, void *ptr, uint64_t size, rtDrvMemHandle handle, bool is_physical);
 int memory_tracker_remove(memory_tracker_t *tracker, void *ptr);
+/* 调用前必须持有 tracker->lock，返回的指针只能在持锁期间使用。 */
 memory_record_t *memory_tracker_find(memory_tracker_t *tracker, void *ptr);
 memory_record_t *memory_tracker_find_containing(memory_tracker_t *tracker, void *ptr);
 
@@ -93,8 +94,11 @@ int memory_tracker_record_mark_swapped(memory_record_t *record, uint64_t offset)
 int memory_record_mark_swapped(memory_record_t *record, uint64_t offset);
 
 uint64_t get_record_size(memory_tracker_t *tracker, void *ptr, uint64_t size);
+/* added 可传 NULL。请求返回新增节点时，调用方须持有 tracker->lock，直到提交或回滚。 */
 int memory_tracker_add_map_record(memory_tracker_t *tracker, void *ptr, size_t size, size_t offset,
-                                  rtDrvMemHandle handle, uint64_t flags, uint64_t gen);
+                                  rtDrvMemHandle handle, uint64_t flags, uint64_t gen, MapRecordNode **added);
+/* 调用方须持有 tracker->lock。 */
+void memory_tracker_rollback_map_record_locked(memory_tracker_t *tracker, MapRecordNode *added);
 int memory_tracker_add_handle_record(memory_tracker_t *tracker, rtDrvMemHandle handle, size_t size, rtDrvMemProp_t prop,
                                      uint64_t flags);
 int memory_tracker_remove_map_record(memory_tracker_t *tracker, void *ptr);

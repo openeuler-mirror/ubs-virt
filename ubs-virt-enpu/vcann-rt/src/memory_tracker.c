@@ -136,7 +136,12 @@ int memory_tracker_expand(memory_tracker_t *tracker, size_t new_capacity)
         void *key = new_records[i].ptr;
         if (key != NULL) {
             int ret = hashmap_put(new_map, key, &new_records[i], false);
-            CHECK_RETURN_ERROR_CODE(ret, "Failed to move records to new map.");
+            if (ret != ENPU_SUCCESS) {
+                LOG_ERROR("Failed to move records to new map.");
+                hashmap_destroy(new_map);
+                free(new_records);
+                return ENPU_FAIL;
+            }
         }
     }
 
@@ -161,6 +166,16 @@ int memory_tracker_add(memory_tracker_t *tracker, void *ptr, uint64_t size, rtDr
         return ENPU_FAIL;
     }
 
+    /* 先扩容，确保失败返回时本次记录尚未插入。 */
+    if (tracker->capacity <= 2 * (tracker->count + 1)) {
+        int ret = memory_tracker_expand(tracker, tracker->capacity * 2);
+        if (ret != ENPU_SUCCESS) {
+            LOG_ERROR("Failed to expand memory tracker's records capacity.");
+            pthread_mutex_unlock(&tracker->lock);
+            return ENPU_FAIL;
+        }
+    }
+
     memory_record_t *record = &tracker->records[tracker->count];
     record->ptr = ptr;
     record->size = size;
@@ -179,16 +194,6 @@ int memory_tracker_add(memory_tracker_t *tracker, void *ptr, uint64_t size, rtDr
     }
 
     tracker->count++;
-    if (tracker->capacity <= 2 * tracker->count) {
-        size_t new_capacity = tracker->capacity * 2;
-        ret = memory_tracker_expand(tracker, new_capacity);
-        if (ret != ENPU_SUCCESS) {
-            LOG_ERROR("Failed to expand memory tracker's records capacity.");
-            pthread_mutex_unlock(&tracker->lock);
-            return ENPU_FAIL;
-        }
-    }
-
     pthread_mutex_unlock(&tracker->lock);
     return ENPU_SUCCESS;
 }
@@ -294,18 +299,13 @@ memory_record_t *memory_tracker_find(memory_tracker_t *tracker, void *ptr)
         return NULL;
     }
 
-    pthread_mutex_lock(&tracker->lock);
-
     void *value_ptr = NULL;
     int ret = hashmap_get_ptr(tracker->map, ptr, &value_ptr);
-    if (ret != 0 || value_ptr == NULL) {
-        pthread_mutex_unlock(&tracker->lock);
+    if (ret != 0) {
         return NULL;
     }
 
-    memory_record_t *result = (memory_record_t *)value_ptr;
-    pthread_mutex_unlock(&tracker->lock);
-    return result;
+    return (memory_record_t *)value_ptr;
 }
 
 memory_record_t *memory_tracker_find_containing(memory_tracker_t *tracker, void *ptr)
@@ -479,12 +479,12 @@ uint64_t get_record_size(memory_tracker_t *tracker, void *ptr, uint64_t size)
 }
 
 int memory_tracker_add_map_record(memory_tracker_t *tracker, void *ptr, size_t size, size_t offset,
-                                  rtDrvMemHandle handle, uint64_t flags, uint64_t gen)
+                                  rtDrvMemHandle handle, uint64_t flags, uint64_t gen, MapRecordNode **added)
 {
     if (tracker == NULL) {
         return ENPU_FAIL;
     }
-    pthread_mutex_lock(&tracker->lock);
+
     MapRecordNode *new_node = (MapRecordNode *)malloc(sizeof(MapRecordNode));
     if (!new_node) {
         LOG_ERROR("Add map record malloc node failed.");
@@ -498,10 +498,28 @@ int memory_tracker_add_map_record(memory_tracker_t *tracker, void *ptr, size_t s
     new_node->offset = offset;
     new_node->flags = flags;
 
+    pthread_mutex_lock(&tracker->lock);
     new_node->next = tracker->map_record_head->next;
     tracker->map_record_head->next = new_node;
+    if (added != NULL) {
+        *added = new_node;
+    }
     pthread_mutex_unlock(&tracker->lock);
     return ENPU_SUCCESS;
+}
+
+void memory_tracker_rollback_map_record_locked(memory_tracker_t *tracker, MapRecordNode *added)
+{
+    if (added == NULL) {
+        return;
+    }
+    for (MapRecordNode **link = &tracker->map_record_head->next; *link != NULL; link = &(*link)->next) {
+        if (*link == added) {
+            *link = added->next;
+            free(added);
+            return;
+        }
+    }
 }
 
 int memory_tracker_add_handle_record(memory_tracker_t *tracker, rtDrvMemHandle handle, size_t size, rtDrvMemProp_t prop,
@@ -514,6 +532,7 @@ int memory_tracker_add_handle_record(memory_tracker_t *tracker, rtDrvMemHandle h
     HandleRecordNode *new_node = (HandleRecordNode *)malloc(sizeof(HandleRecordNode));
     if (!new_node) {
         LOG_ERROR("Add map record malloc node failed.");
+        pthread_mutex_unlock(&tracker->lock);
         return ENPU_FAIL;
     }
     new_node->handle = handle;

@@ -205,6 +205,18 @@ TEST_F(NpuManagerTest, EnpuConfigInfoInitInvalidPolicy)
     EXPECT_EQ(ret, ENPU_FAIL);
 }
 
+TEST_F(NpuManagerTest, EnpuConfigInfoInitRejectsRequestAboveLimit)
+{
+    const auto savedConfig = config;
+    stub_load_config(nullptr);
+    config.memory_request = 512;
+    config.memory_limit = 256;
+
+    EXPECT_EQ(enpu_config_info_init(), ENPU_FAIL);
+
+    config = savedConfig;
+}
+
 TEST_F(NpuManagerTest, EnpuLoadConfigSuccess)
 {
     int ret = enpu_load_config();
