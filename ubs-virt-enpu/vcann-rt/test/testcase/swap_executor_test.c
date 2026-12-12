@@ -252,13 +252,24 @@ static rtError_t stub_malloc_physical(rtDrvMemHandle *handle, size_t size, rtDrv
     return RT_ERROR_NONE;
 }
 
+static bool g_fail_reserve;
+static bool g_fail_map;
+static bool g_fail_copy;
+static int g_unmap_calls;
+static int g_release_calls;
+static int g_free_calls;
+static rtDrvMemHandle g_freed_handle;
+
 static rtError_t stub_reserve_mem_address(void **ptr, size_t size, uint32_t a, void *b, uint64_t c)
 {
-    (void)ptr;
     (void)size;
     (void)a;
     (void)b;
     (void)c;
+    if (g_fail_reserve) {
+        return ACL_ERROR_FAILURE;
+    }
+    *ptr = (void *)(uintptr_t)0x4000;
     return RT_ERROR_NONE;
 }
 
@@ -269,12 +280,27 @@ static rtError_t stub_map_mem(void *va, size_t size, size_t offset, rtDrvMemHand
     (void)offset;
     (void)handle;
     (void)flags;
-    return RT_ERROR_NONE;
+    return g_fail_map ? ACL_ERROR_FAILURE : RT_ERROR_NONE;
 }
 
 static rtError_t stub_free_physical(rtDrvMemHandle handle)
 {
-    (void)handle;
+    g_freed_handle = handle;
+    g_free_calls++;
+    return RT_ERROR_NONE;
+}
+
+static rtError_t stub_unmap(void *va)
+{
+    (void)va;
+    g_unmap_calls++;
+    return RT_ERROR_NONE;
+}
+
+static rtError_t stub_release_va(void *va)
+{
+    (void)va;
+    g_release_calls++;
     return RT_ERROR_NONE;
 }
 
@@ -285,7 +311,7 @@ static rtError_t stub_rt_memcpy(void *dst, uint64_t destMax, const void *src, ui
     (void)src;
     (void)cnt;
     (void)kind;
-    return RT_ERROR_NONE;
+    return g_fail_copy ? ACL_ERROR_FAILURE : RT_ERROR_NONE;
 }
 
 static void fill_rt_entry_for_swap_in(void)
@@ -296,6 +322,64 @@ static void fill_rt_entry_for_swap_in(void)
     rt_library_entry[HOOK_rtMapMem].func_ptr = (rt_symbol_t)stub_map_mem;
     rt_library_entry[HOOK_rtFreePhysical].func_ptr = (rt_symbol_t)stub_free_physical;
     rt_library_entry[HOOK_rtMemcpy].func_ptr = (rt_symbol_t)stub_rt_memcpy;
+    rt_library_entry[HOOK_rtUnmapMem].func_ptr = (rt_symbol_t)stub_unmap;
+    rt_library_entry[HOOK_rtReleaseMemAddress].func_ptr = (rt_symbol_t)stub_release_va;
+}
+
+static void test_reserve_failure_rolls_back_handle(void)
+{
+    swap_executor_t *executor = swap_executor_create(g_swap_buffer);
+    memory_tracker_t *tracker = memory_tracker_create(16);
+    TEST_ASSERT_NE(executor, NULL, "create should succeed");
+    TEST_ASSERT_NE(tracker, NULL, "tracker should be created");
+    void *ptr = (void *)(uintptr_t)0x1000;
+    rtDrvMemHandle old_handle = (rtDrvMemHandle)(uintptr_t)0x3000;
+    rtDrvMemHandle handle = old_handle;
+    uint64_t size = 4096;
+    g_free_calls = 0;
+    g_fail_reserve = true;
+    int normal_ret = swap_executor_swap_in(executor, &ptr, 0, &size, &handle, NOT_MEMCPY_FLAG);
+    int physical_ret = swap_executor_swap_in_physical(executor, tracker, old_handle, 1, 0, &size, &handle);
+    g_fail_reserve = false;
+    TEST_ASSERT_NE(normal_ret, ENPU_SUCCESS, "VA reservation failure should propagate");
+    TEST_ASSERT_NE(physical_ret, ENPU_SUCCESS, "physical VA reservation failure should propagate");
+    TEST_ASSERT_EQ(g_free_calls, 2, "both new physical handles should be freed");
+    TEST_ASSERT_EQ(g_freed_handle, (rtDrvMemHandle)(uintptr_t)0x2000, "only the newly allocated handle is freed");
+    TEST_ASSERT_EQ(handle, old_handle, "failed swap-in must preserve the original handle");
+    TEST_ASSERT_EQ(ptr, (void *)(uintptr_t)0x1000, "failed swap-in must preserve the original address");
+    memory_tracker_destroy(tracker);
+    swap_executor_destroy(executor);
+}
+
+static void test_swap_out_releases_temporary_va_on_failure(void)
+{
+    swap_executor_t *executor = swap_executor_create(g_swap_buffer);
+    memory_tracker_t *tracker = memory_tracker_create(16);
+    TEST_ASSERT_NE(executor, NULL, "create should succeed");
+    TEST_ASSERT_NE(tracker, NULL, "tracker should be created");
+    rtDrvMemHandle handle = (rtDrvMemHandle)(uintptr_t)0x3000;
+    memory_record_t record = {.ptr = handle, .handle = handle, .size = 4096, .gen = 1, .is_physical = true};
+    memory_record_t *records[] = {&record};
+    uint64_t swapped = 0;
+    g_free_calls = 0;
+    g_unmap_calls = 0;
+    g_release_calls = 0;
+    g_fail_map = true;
+    (void)swap_executor_swap_out(executor, tracker, records, 1, 0, &swapped);
+    g_fail_map = false;
+    TEST_ASSERT_EQ(g_unmap_calls, 0, "failed map did not establish a mapping");
+    TEST_ASSERT_EQ(g_release_calls, 1, "failed map should release the temporary VA");
+
+    g_fail_copy = true;
+    (void)swap_executor_swap_out(executor, tracker, records, 1, 0, &swapped);
+    g_fail_copy = false;
+    TEST_ASSERT_EQ(g_unmap_calls, 1, "failed copy should unmap the temporary VA");
+    TEST_ASSERT_EQ(g_release_calls, 2, "failed copy should release the temporary VA");
+    TEST_ASSERT_EQ(g_free_calls, 0, "failed swap-out must preserve the original physical handle");
+    TEST_ASSERT_EQ(swapped, 0, "failed swap-out must not report progress");
+    TEST_ASSERT(!record.is_swapped, "record should stay active");
+    memory_tracker_destroy(tracker);
+    swap_executor_destroy(executor);
 }
 
 int main(int argc, char *argv[])
@@ -317,11 +401,13 @@ int main(int argc, char *argv[])
     TEST_CASE(swap_out_success);
     TEST_CASE(swap_out_multiple_records);
     TEST_CASE(swap_out_failure);
+    TEST_CASE(swap_out_releases_temporary_va_on_failure);
     TEST_SUITE_END();
 
     TEST_SUITE_BEGIN("swap_in");
     TEST_CASE(swap_in_success);
     TEST_CASE(swap_in_failure);
+    TEST_CASE(reserve_failure_rolls_back_handle);
     TEST_SUITE_END();
 
     TEST_SUITE_BEGIN("invalid_params");

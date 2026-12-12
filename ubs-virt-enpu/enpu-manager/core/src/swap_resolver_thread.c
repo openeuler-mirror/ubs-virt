@@ -13,10 +13,12 @@
 #include "shm_manager.h"
 #include "swap_resolver.h"
 
+#define USEC_PER_MSEC 1000U
+
 struct swap_resolver_thread {
     swap_resolver_t *resolver;
     int phy_id;
-    uint64_t poll_interval_ms;
+    useconds_t poll_interval_us;
     pthread_t thread;
     atomic_bool running;
     atomic_bool started;
@@ -84,7 +86,7 @@ static void *swap_resolver_thread_func(void *arg)
 
     poll_done:
         pthread_mutex_unlock(&thread->activity_lock);
-        usleep(thread->poll_interval_ms * 1000);
+        usleep(thread->poll_interval_us);
     }
 
     LOG_INFO("swap_resolver_thread stopped for die_id=%d", thread->phy_id);
@@ -98,7 +100,7 @@ swap_resolver_thread_t *swap_resolver_thread_create(void *resolver, int phy_id, 
         return NULL;
     }
 
-    if (phy_id < 0 || poll_interval_ms == 0) {
+    if (phy_id < 0 || poll_interval_ms == 0 || poll_interval_ms > ((useconds_t)-1) / USEC_PER_MSEC) {
         LOG_ERROR("swap_resolver_thread_create failed: invalid phy_id=%d or poll_interval_ms=%lu", phy_id,
                   poll_interval_ms);
         return NULL;
@@ -116,7 +118,7 @@ swap_resolver_thread_t *swap_resolver_thread_create(void *resolver, int phy_id, 
     }
     thread->resolver = (swap_resolver_t *)resolver;
     thread->phy_id = phy_id;
-    thread->poll_interval_ms = poll_interval_ms;
+    thread->poll_interval_us = (useconds_t)(poll_interval_ms * USEC_PER_MSEC);
     atomic_store(&thread->running, false);
     atomic_init(&thread->started, false);
     return thread;

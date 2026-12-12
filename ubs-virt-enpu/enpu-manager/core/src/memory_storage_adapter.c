@@ -9,7 +9,7 @@
 #include "securec.h"
 #include "storage_adapter.h"
 
-#define MEMORY_ADAPTER_MAX_CAPACITY 256
+#define MEMORY_ADAPTER_INITIAL_CAPACITY 256
 
 typedef struct memory_adapter_data {
     allocation_t *allocations;
@@ -24,8 +24,20 @@ static int memory_adapter_save(storage_adapter_t *adapter, allocation_t **allocs
         return ENPU_FAIL;
     }
 
+    if (count < 0 || (count > 0 && allocs == NULL)) {
+        return ENPU_INVALID_PARAM;
+    }
+    if (count > MAX_ALLOC_COUNT) {
+        return ENPU_NO_RESOURCE;
+    }
+    for (int i = 0; i < count; i++) {
+        if (allocs[i] == NULL) {
+            return ENPU_INVALID_PARAM;
+        }
+    }
+
     if (count > data->capacity) {
-        int new_capacity = count > MEMORY_ADAPTER_MAX_CAPACITY ? MEMORY_ADAPTER_MAX_CAPACITY : count;
+        int new_capacity = count;
         size_t new_size = (size_t)new_capacity * sizeof(allocation_t);
         allocation_t *new_allocs = (allocation_t *)malloc(new_size);
         if (new_allocs == NULL) {
@@ -42,7 +54,7 @@ static int memory_adapter_save(storage_adapter_t *adapter, allocation_t **allocs
     }
 
     data->count = 0;
-    for (int i = 0; i < count && i < data->capacity; i++) {
+    for (int i = 0; i < count; i++) {
         if (memcpy_s(&data->allocations[i], sizeof(allocation_t), allocs[i], sizeof(allocation_t)) != 0) {
             return ENPU_FAIL;
         }
@@ -96,14 +108,14 @@ storage_adapter_t *memory_storage_adapter_create(void)
         return NULL;
     }
 
-    data->allocations = calloc(MEMORY_ADAPTER_MAX_CAPACITY, sizeof(allocation_t));
+    data->allocations = calloc(MEMORY_ADAPTER_INITIAL_CAPACITY, sizeof(allocation_t));
     if (!data->allocations) {
         free(data);
         free(adapter);
         return NULL;
     }
 
-    data->capacity = MEMORY_ADAPTER_MAX_CAPACITY;
+    data->capacity = MEMORY_ADAPTER_INITIAL_CAPACITY;
     data->count = 0;
 
     adapter->save = memory_adapter_save;

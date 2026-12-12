@@ -248,6 +248,7 @@ int npu_allocator_init(npu_allocator_t *a)
             dcmi_adapter_t *adapter = dcmi_adapter_create_stub(&a->dcmi_stub);
             if (!adapter) {
                 evaluator_registry_destroy(a->eval_registry);
+                a->eval_registry = NULL;
                 pthread_mutex_unlock(&a->lock);
                 ERR("Failed to create stub adapter");
                 return ENPU_FAIL;
@@ -259,6 +260,7 @@ int npu_allocator_init(npu_allocator_t *a)
         }
         if (ret != ENPU_SUCCESS) {
             evaluator_registry_destroy(a->eval_registry);
+            a->eval_registry = NULL;
             pthread_mutex_unlock(&a->lock);
             ERR("Failed to init tree: %d", ret);
             return ret;
@@ -384,6 +386,9 @@ int npu_allocator_destroy(npu_allocator_t *a)
         free(a->evaluators);
         a->evaluators = NULL;
     }
+
+    evaluator_registry_destroy(a->eval_registry);
+    npu_tree_destroy(a->tree);
 
     pthread_mutex_unlock(&a->lock);
     pthread_mutex_destroy(&a->lock);

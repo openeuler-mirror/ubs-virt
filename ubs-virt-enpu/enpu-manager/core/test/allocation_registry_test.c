@@ -2,6 +2,7 @@
  * Licensed under Mulan PSL v2. */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../internal/npu_allocator.h"
 #include "allocation.h"
@@ -87,6 +88,34 @@ static void *retry(void *allocator)
     assert(strcmp(request.allocation_id, "550e8400-e29b-41d4-a716-446655440000") == 0);
     return NULL;
 }
+static void test_memory_adapter_saves_full_registry_snapshot(void)
+{
+    storage_adapter_t *adapter = memory_storage_adapter_create();
+    assert(adapter != NULL);
+    allocation_t *entries = calloc(MAX_ALLOC_COUNT, sizeof(*entries));
+    assert(entries != NULL);
+    allocation_t *snapshot[MAX_ALLOC_COUNT + 1];
+    for (int i = 0; i < MAX_ALLOC_COUNT; i++) {
+        entries[i].hbm_quota = (uint64_t)(i + 1);
+        snapshot[i] = &entries[i];
+    }
+
+    snapshot[MAX_ALLOC_COUNT] = &entries[0];
+
+    assert(storage_adapter_save(adapter, snapshot, MAX_ALLOC_COUNT) == ENPU_SUCCESS);
+    assert(storage_adapter_save(adapter, snapshot, MAX_ALLOC_COUNT + 1) == ENPU_NO_RESOURCE);
+    int count = 0;
+    memset(entries, 0, MAX_ALLOC_COUNT * sizeof(*entries));
+    assert(storage_adapter_load(adapter, entries, &count) == ENPU_SUCCESS);
+    assert(count == MAX_ALLOC_COUNT);
+    for (int i = 0; i < count; i++) {
+        assert(entries[i].hbm_quota == (uint64_t)(i + 1));
+    }
+
+    free(entries);
+    assert(storage_adapter_destroy(adapter) == ENPU_SUCCESS);
+}
+
 static void test_checkpoint_and_retries(void)
 {
     allocation_t invalid = {0};
@@ -124,6 +153,7 @@ int main(void)
     test_uuid_identity_and_labels();
     test_shm_id_update_rolls_back_on_persistence_failure();
     test_checkpoint_and_retries();
+    test_memory_adapter_saves_full_registry_snapshot();
     puts("allocation identity, registry and checkpoint checks passed");
     return 0;
 }

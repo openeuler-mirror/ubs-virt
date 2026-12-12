@@ -54,6 +54,7 @@ memory_tracker_t *memory_tracker_create(size_t capacity)
     tracker->map_record_head = (MapRecordNode *)malloc(sizeof(MapRecordNode));
     if (!tracker->map_record_head) {
         LOG_ERROR("Map record malloc head node failed.");
+        hashmap_destroy(tracker->map);
         free(tracker->records);
         free(tracker);
         return NULL;
@@ -64,6 +65,7 @@ memory_tracker_t *memory_tracker_create(size_t capacity)
     if (!tracker->handle_record_head) {
         LOG_ERROR("Handle record malloc head node failed.");
         free(tracker->map_record_head);
+        hashmap_destroy(tracker->map);
         free(tracker->records);
         free(tracker);
         return NULL;
@@ -86,6 +88,16 @@ int memory_tracker_destroy(memory_tracker_t *tracker)
     }
 
     pthread_mutex_destroy(&tracker->lock);
+    for (MapRecordNode *record = tracker->map_record_head; record != NULL;) {
+        MapRecordNode *next = record->next;
+        free(record);
+        record = next;
+    }
+    for (HandleRecordNode *record = tracker->handle_record_head; record != NULL;) {
+        HandleRecordNode *next = record->next;
+        free(record);
+        record = next;
+    }
     hashmap_destroy(tracker->map);
     free(tracker->records);
     free(tracker);

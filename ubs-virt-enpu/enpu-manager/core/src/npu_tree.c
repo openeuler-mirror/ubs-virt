@@ -467,6 +467,10 @@ int npu_tree_destroy(npu_tree_t *tree)
 
     destroy_node(tree->root);
 
+    /* DIE leaves are stored separately from the root hierarchy. */
+    for (int i = 0; i < tree->leaf_count; i++) {
+        destroy_node(tree->leaves[i]);
+    }
     if (tree->leaves != NULL) {
         free(tree->leaves);
     }

@@ -33,6 +33,56 @@ static int g_fail_count = 0;
     test_##name();             \
     printf("OK\n")
 
+static int g_fail_head_allocation;
+static int g_head_allocations_until_failure;
+static int g_destroyed_maps;
+
+void *__real_malloc(size_t size);
+HashMap *__real_hashmap_create(size_t capacity);
+void __real_hashmap_destroy(HashMap *map);
+
+void *__wrap_malloc(size_t size)
+{
+    if (g_head_allocations_until_failure > 0 && --g_head_allocations_until_failure == 0) {
+        return NULL;
+    }
+    return __real_malloc(size);
+}
+
+HashMap *__wrap_hashmap_create(size_t capacity)
+{
+    HashMap *map = __real_hashmap_create(capacity);
+    if (map != NULL) {
+        g_head_allocations_until_failure = g_fail_head_allocation;
+    }
+    return map;
+}
+
+void __wrap_hashmap_destroy(HashMap *map)
+{
+    if (g_fail_head_allocation != 0 && map != NULL) {
+        g_destroyed_maps++;
+    }
+    __real_hashmap_destroy(map);
+}
+
+static void test_create_releases_map_if_head_allocation_fails(void)
+{
+    for (int head = 1; head <= 2; head++) {
+        g_destroyed_maps = 0;
+        g_fail_head_allocation = head;
+        memory_tracker_t *tracker = memory_tracker_create(16);
+        g_fail_head_allocation = 0;
+        g_head_allocations_until_failure = 0;
+
+        if (tracker != NULL) {
+            memory_tracker_destroy(tracker);
+            TEST_ASSERT(false, "head allocation failure should abort creation");
+        }
+        TEST_ASSERT_EQ(g_destroyed_maps, 1, "failed creation should destroy the allocated map");
+    }
+}
+
 static void test_create_destroy(void)
 {
     memory_tracker_t *tracker = memory_tracker_create(16);
@@ -88,6 +138,23 @@ static void test_add_multiple_records(void)
     }
 
     memory_tracker_destroy(tracker);
+}
+
+static void test_destroy_with_live_map_and_handle_records(void)
+{
+    memory_tracker_t *tracker = memory_tracker_create(16);
+    TEST_ASSERT_NE(tracker, NULL, "create should succeed");
+
+    rtDrvMemProp_t prop = {0};
+    for (uintptr_t i = 1; i <= 2; i++) {
+        rtDrvMemHandle handle = (rtDrvMemHandle)i;
+        int ret = memory_tracker_add_handle_record(tracker, handle, 4096, prop, 0);
+        TEST_ASSERT_EQ(ret, ENPU_SUCCESS, "add handle record should succeed");
+        ret = memory_tracker_add_map_record(tracker, (void *)(i * 4096), 4096, 0, handle, 0, i);
+        TEST_ASSERT_EQ(ret, ENPU_SUCCESS, "add map record should succeed");
+    }
+
+    TEST_ASSERT_EQ(memory_tracker_destroy(tracker), ENPU_SUCCESS, "destroy should succeed with live records");
 }
 
 static void test_find_nonexistent(void)
@@ -321,11 +388,13 @@ int main(int argc, char *argv[])
 
     TEST_SUITE_BEGIN("create_destroy");
     TEST_CASE(create_destroy);
+    TEST_CASE(create_releases_map_if_head_allocation_fails);
     TEST_SUITE_END();
 
     TEST_SUITE_BEGIN("add_find");
     TEST_CASE(add_find_record);
     TEST_CASE(add_multiple_records);
+    TEST_CASE(destroy_with_live_map_and_handle_records);
     TEST_CASE(find_nonexistent);
     TEST_CASE(take_drops_stale_before_add);
     TEST_SUITE_END();

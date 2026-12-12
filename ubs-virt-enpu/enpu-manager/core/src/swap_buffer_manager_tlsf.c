@@ -30,11 +30,11 @@
 #include "swap_buffer_manager.h"
 #include "swap_buffer_manager_tlsf.h"
 
-#define TLSF_FL_INDEX_MAX 22
+/* The first-level index is the highest set bit of a uint64_t block size. */
+#define TLSF_FL_INDEX_MAX 64
 #define TLSF_SL_INDEX_COUNT 16
 #define TLSF_SL_INDEX_COUNT_LOG2 4
 #define TLSF_FL_INDEX_MIN 6
-#define TLSF_SL_INDEX_MAX (TLSF_SL_INDEX_COUNT - 1)
 #define TLSF_ALIGN_SIZE_LOG2 5
 #define TLSF_ALIGN_SIZE (1ULL << TLSF_ALIGN_SIZE_LOG2)
 #define TLSF_ALIGN_MASK (TLSF_ALIGN_SIZE - 1)
@@ -45,9 +45,6 @@
 #define TLSF_ALIGN_DOWN(size) ((size) & ~TLSF_ALIGN_MASK)
 
 #define TLSF_BLOCK_SIZE_MIN (TLSF_ALIGN_UP(TLSF_BLOCK_HEADER_OVERHEAD + TLSF_ALIGN_SIZE))
-#define TLSF_BLOCK_SIZE_MAX (1ULL << (TLSF_FL_INDEX_MAX - 1))
-
-#define SWAP_ALLOC_ALIGN_UP(size) (TLSF_ALIGN_UP(size) + TLSF_ALIGN_SIZE)
 
 #define TLSF_GET_BLOCK_HEADER(ptr) ((tlsf_block_header_t *)((uintptr_t)(ptr)-TLSF_BLOCK_HEADER_OVERHEAD))
 #define TLSF_GET_BLOCK_PAYLOAD(hdr) ((void *)((uintptr_t)(hdr) + TLSF_BLOCK_HEADER_OVERHEAD))
@@ -135,23 +132,16 @@ static void tlsf_mapping_insert(uint64_t size, int *fli, int *sli)
     *sli = sl;
 }
 
-static void tlsf_mapping_search(uint64_t size, int *fli, int *sli)
+static int tlsf_adjust_request_size(const tlsf_pool_t *pool, uint64_t size, uint64_t *adjusted_size)
 {
-    int fl, sl;
-
-    if (size >= TLSF_BLOCK_SIZE_MIN) {
-        uint64_t round_size = TLSF_ALIGN_UP(size);
-        tlsf_mapping_insert(round_size, &fl, &sl);
-        if (sl > 0) {
-            sl--;
-        }
-    } else {
-        fl = TLSF_FL_INDEX_MIN;
-        sl = 0;
+    uint64_t max_payload = TLSF_ALIGN_DOWN(pool->pool_size - TLSF_BLOCK_HEADER_OVERHEAD);
+    if (size > max_payload - TLSF_ALIGN_SIZE) {
+        return ENPU_NO_RESOURCE;
     }
 
-    *fli = fl;
-    *sli = sl;
+    uint64_t adjusted = TLSF_ALIGN_UP(size) + TLSF_ALIGN_SIZE;
+    *adjusted_size = adjusted < TLSF_BLOCK_SIZE_MIN ? TLSF_BLOCK_SIZE_MIN : adjusted;
+    return ENPU_SUCCESS;
 }
 
 static inline void tlsf_set_bit(uint64_t *bitmap, int bit)
@@ -169,15 +159,27 @@ static inline int tlsf_test_bit(uint64_t bitmap, int bit)
     return (bitmap & (1ULL << bit)) != 0;
 }
 
-static tlsf_block_header_t *tlsf_find_suitable_block(tlsf_pool_t *pool, int fl, int sl)
+static tlsf_block_header_t *tlsf_find_suitable_block(tlsf_pool_t *pool, uint64_t size)
 {
-    uint64_t sl_map = pool->control.sl_bitmap[fl] & (~0ULL << sl);
+    int fl, sl;
+    tlsf_mapping_insert(size, &fl, &sl);
 
+    /* Blocks in the request's size class may be smaller than the request. */
+    for (tlsf_block_header_t *block = pool->control.blocks[fl][sl]; block != NULL; block = block->next_free_block) {
+        if (block->block_size >= size) {
+            return block;
+        }
+    }
+
+    uint64_t sl_map = pool->control.sl_bitmap[fl] & (~0ULL << (sl + 1));
     if (sl_map == 0) {
-        uint64_t fl_map = pool->control.fl_bitmap & (~0ULL << (fl + 1));
-        if (fl_map == 0)
+        if (fl == TLSF_FL_INDEX_MAX - 1) {
             return NULL;
-
+        }
+        uint64_t fl_map = pool->control.fl_bitmap & (~0ULL << (fl + 1));
+        if (fl_map == 0) {
+            return NULL;
+        }
         fl = tlsf_ffs(fl_map);
         sl_map = pool->control.sl_bitmap[fl];
     }
@@ -534,18 +536,15 @@ int tlsf_malloc(tlsf_pool_t *pool, uint64_t size, const char *pod_uid, int vnpu_
         return ENPU_INVALID_PARAM;
     }
 
-    uint64_t adjust_size = SWAP_ALLOC_ALIGN_UP(size);
-
-    if (adjust_size < TLSF_BLOCK_SIZE_MIN) {
-        adjust_size = TLSF_BLOCK_SIZE_MIN;
+    uint64_t adjust_size;
+    int ret = tlsf_adjust_request_size(pool, size, &adjust_size);
+    if (ret != ENPU_SUCCESS) {
+        return ret;
     }
-
-    int fl, sl;
-    tlsf_mapping_search(adjust_size, &fl, &sl);
 
     pthread_mutex_lock(&pool->lock);
 
-    tlsf_block_header_t *block = tlsf_find_suitable_block(pool, fl, sl);
+    tlsf_block_header_t *block = tlsf_find_suitable_block(pool, adjust_size);
     if (block == NULL) {
         pthread_mutex_unlock(&pool->lock);
         LOG_ERROR("[TLSF] malloc failed: no suitable block for size=%lu (request=%lu)", adjust_size, size);
@@ -678,17 +677,14 @@ int tlsf_recover(tlsf_pool_t *pool, allocation_t *allocs, int count)
         if (!alloc->swapped || alloc->swap_size == 0)
             continue;
 
-        /* swap_size 存的是申请时的原始大小，分配路径按 SWAP_ALLOC_ALIGN_UP 换算，
-         * 恢复路径必须用同一换算，否则同一笔申请在恢复后尺寸类不一致 */
-        uint64_t adjust_size = SWAP_ALLOC_ALIGN_UP(alloc->swap_size);
-        if (adjust_size < TLSF_BLOCK_SIZE_MIN) {
-            adjust_size = TLSF_BLOCK_SIZE_MIN;
+        /* Recovery uses the same request alignment as allocation. */
+        uint64_t adjust_size;
+        int ret = tlsf_adjust_request_size(pool, alloc->swap_size, &adjust_size);
+        if (ret != ENPU_SUCCESS) {
+            pthread_mutex_unlock(&pool->lock);
+            return ret;
         }
-
-        int fl, sl;
-        tlsf_mapping_search(adjust_size, &fl, &sl);
-
-        tlsf_block_header_t *free_block = tlsf_find_suitable_block(pool, fl, sl);
+        tlsf_block_header_t *free_block = tlsf_find_suitable_block(pool, adjust_size);
         if (free_block == NULL) {
             pthread_mutex_unlock(&pool->lock);
             LOG_ERROR("[TLSF] recover failed: no block for alloc offset=%lu", alloc->swap_offset);

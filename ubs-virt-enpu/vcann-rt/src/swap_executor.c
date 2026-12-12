@@ -47,6 +47,25 @@ int swap_executor_destroy(swap_executor_t *executor)
     return ENPU_SUCCESS;
 }
 
+static void release_reserved_va(void *va)
+{
+    int ret = RUNTIME_HOOK_CALL(rt_library_entry, rtReleaseMemAddress, va);
+    CHECK_COND_LOG_(ret != ACL_RT_SUCCESS, "Failed to release swap virtual address, ret=%d.", ret);
+}
+
+static void free_swap_handle(rtDrvMemHandle handle)
+{
+    int ret = RUNTIME_HOOK_CALL(rt_library_entry, rtFreePhysical, handle);
+    CHECK_COND_LOG_(ret != ACL_RT_SUCCESS, "Failed to free swap physical memory, ret=%d.", ret);
+}
+
+static bool unmap_swap_va(void *va)
+{
+    int ret = RUNTIME_HOOK_CALL(rt_library_entry, rtUnmapMem, va);
+    CHECK_COND_LOG_(ret != ACL_RT_SUCCESS, "Failed to unmap swap virtual address, ret=%d.", ret);
+    return ret == ACL_RT_SUCCESS;
+}
+
 int swap_executor_swap_out(swap_executor_t *executor, memory_tracker_t *tracker, memory_record_t **records, int count,
                            uint64_t swap_offset, uint64_t *act_swapped)
 {
@@ -68,7 +87,7 @@ int swap_executor_swap_out(swap_executor_t *executor, memory_tracker_t *tracker,
         if (record->is_physical) {
             void *va;
             int rc = memory_tracker_get_map_va(tracker, record->ptr, record->gen, &va);
-            bool flag = false;
+            bool reserved = false;
             if (rc != ENPU_SUCCESS || va == NULL) {
                 rc = RUNTIME_HOOK_CALL(rt_library_entry, rtReserveMemAddress, &va, record->size, 0, NULL, 0);
                 if (rc != RT_ERROR_NONE) {
@@ -78,15 +97,19 @@ int swap_executor_swap_out(swap_executor_t *executor, memory_tracker_t *tracker,
                 rc = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, va, record->size, 0, record->handle, 0);
                 if (rc != RT_ERROR_NONE) {
                     LOG_INFO("Map va and physical mem failed.");
+                    release_reserved_va(va);
                     continue;
                 }
-                flag = true;
+                reserved = true;
             }
             rc = RUNTIME_HOOK_CALL(rt_library_entry, rtMemcpy, dst, record->size, va, record->size,
                                    RT_MEMCPY_DEVICE_TO_HOST);
             if (rc != RT_ERROR_NONE) {
                 LOG_INFO("swap_executor_swap_out: rtMemcpy failed for record=%p, ret=%d, swap_offset=%lu", record, rc,
                          current_offset);
+                if (reserved && unmap_swap_va(va)) {
+                    release_reserved_va(va);
+                }
                 continue;
             }
             rc = RUNTIME_HOOK_CALL(rt_library_entry, rtUnmapMem, va);
@@ -94,7 +117,7 @@ int swap_executor_swap_out(swap_executor_t *executor, memory_tracker_t *tracker,
                 LOG_INFO("Unmap va and physical mem failed.");
                 continue;
             }
-            if (flag) {
+            if (reserved) {
                 rc = RUNTIME_HOOK_CALL(rt_library_entry, rtReleaseMemAddress, va);
                 if (rc != RT_ERROR_NONE) {
                     LOG_INFO("Release va for physical mem failed.");
@@ -141,8 +164,9 @@ int swap_executor_swap_in(swap_executor_t *executor, void **ptr, uint64_t offset
     if (executor == NULL || ptr == NULL || size == NULL || new_handle == NULL) {
         return ENPU_FAIL;
     }
+    bool reserved = flag == NOT_MEMCPY_FLAG;
     /* 普通内存申请不读取换出池；真正换入时须在申请设备内存前确认映射有效。 */
-    if (flag != NOT_MEMCPY_FLAG && (executor->base_ref == NULL || *executor->base_ref == NULL)) {
+    if (!reserved && (executor->base_ref == NULL || *executor->base_ref == NULL)) {
         return ENPU_FAIL;
     }
 
@@ -159,49 +183,63 @@ int swap_executor_swap_in(swap_executor_t *executor, void **ptr, uint64_t offset
     // 根据查询到的内存申请粒度做内存对齐, 以便节约内存
     size_t alignedSize = ((*size + granularity - 1U) / granularity) * granularity;
 
-    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMallocPhysical, new_handle, alignedSize, &rtProp, 0);
+    rtDrvMemHandle handle = NULL;
+    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMallocPhysical, &handle, alignedSize, &rtProp, 0);
     CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Malloc physical failed.");
 
-    if (flag == NOT_MEMCPY_FLAG) {
-        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtReserveMemAddress, ptr, alignedSize, 0, NULL, 0);
-        CHECK_COND_RETURN_(ret != ACL_RT_SUCCESS, ret, "Malloc va failed.");
+    void *va = NULL;
+    if (reserved) {
+        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtReserveMemAddress, &va, alignedSize, 0, NULL, 0);
+        if (ret != ACL_RT_SUCCESS) {
+            LOG_ERROR("Malloc va failed, ret=%d.", ret);
+            free_swap_handle(handle);
+            return ret;
+        }
+    } else {
+        va = *ptr;
     }
 
-    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, *ptr, alignedSize, 0, *new_handle, 0);
+    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, va, alignedSize, 0, handle, 0);
     if (ret != ACL_RT_SUCCESS) {
-        LOG_ERROR("Map mem failed.");
-        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtFreePhysical, *new_handle);
-        CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Free physical failed.");
+        LOG_ERROR("Map mem failed, ret=%d.", ret);
+        free_swap_handle(handle);
+        if (reserved) {
+            release_reserved_va(va);
+        }
         return ENPU_FAIL;
     }
 
+    if (!reserved) {
+        void *src = (void *)((uintptr_t)(*executor->base_ref) + offset);
+        ret =
+            RUNTIME_HOOK_CALL(rt_library_entry, rtMemcpy, va, alignedSize, src, alignedSize, RT_MEMCPY_HOST_TO_DEVICE);
+        if (ret != ACL_RT_SUCCESS) {
+            LOG_ERROR("Swap in memcpy failed, ret=%d.", ret);
+            if (unmap_swap_va(va)) {
+                free_swap_handle(handle);
+            }
+            return ENPU_FAIL;
+        }
+    }
+
+    *ptr = va;
     *size = alignedSize;
-
-    if (flag == NOT_MEMCPY_FLAG) {
-        return ENPU_SUCCESS;
-    }
-    void *src = (void *)((uintptr_t)(*executor->base_ref) + offset);
-    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMemcpy, *ptr, alignedSize, src, alignedSize, RT_MEMCPY_HOST_TO_DEVICE);
-    if (ret != ACL_RT_SUCCESS) {
-        LOG_ERROR("Swap in memcpy failed.");
-        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtFreePhysical, *new_handle);
-        CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Free physical failed.");
-        return ENPU_FAIL;
-    }
-
+    *new_handle = handle;
     return ENPU_SUCCESS;
 }
 
 int swap_executor_swap_in_physical(swap_executor_t *executor, memory_tracker_t *tracker, rtDrvMemHandle handle,
                                    uint64_t gen, uint64_t offset, uint64_t *size, rtDrvMemHandle *new_handle)
 {
-    if (executor == NULL || executor->base_ref == NULL || *executor->base_ref == NULL || handle == NULL) {
+    if (executor == NULL || executor->base_ref == NULL || *executor->base_ref == NULL || handle == NULL ||
+        size == NULL || new_handle == NULL) {
         return ENPU_FAIL;
     }
 
     rtDrvMemProp_t rtProp = {};
     uint64_t flags = 0;
-    int ret = memory_tracker_get_handle_prop(tracker, handle, size, &rtProp, &flags);
+    uint64_t alloc_size = *size;
+    int ret = memory_tracker_get_handle_prop(tracker, handle, &alloc_size, &rtProp, &flags);
     if (ret != ENPU_SUCCESS) {
         LOG_INFO("Get handle prop failed.");
         rtProp.side = ACL_MEM_LOCATION_TYPE_DEVICE;
@@ -210,51 +248,68 @@ int swap_executor_swap_in_physical(swap_executor_t *executor, memory_tracker_t *
         rtProp.pg_type = NORMAL_PAGE_TYPE;
         rtProp.mem_type = HBM_TYPE;
     }
-    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMallocPhysical, new_handle, *size, &rtProp, flags);
+    rtDrvMemHandle allocated_handle = NULL;
+    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMallocPhysical, &allocated_handle, alloc_size, &rtProp, flags);
     CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Malloc physical failed.");
 
-    void *va;
+    void *va = NULL;
     ret = memory_tracker_get_map_va(tracker, handle, gen, &va);
-    bool flag = false;
-    if (ret != ENPU_SUCCESS || va == NULL) {
-        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtReserveMemAddress, &va, *size, 0, NULL, 0);
-        CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Alloc va failed.");
-        flag = true;
-        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, va, *size, 0, *new_handle, 0);
+    bool reserved = ret != ENPU_SUCCESS || va == NULL;
+    if (reserved) {
+        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtReserveMemAddress, &va, alloc_size, 0, NULL, 0);
+        if (ret != ACL_RT_SUCCESS) {
+            LOG_ERROR("Alloc va failed, ret=%d.", ret);
+            free_swap_handle(allocated_handle);
+            return ENPU_FAIL;
+        }
+        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, va, alloc_size, 0, allocated_handle, 0);
     } else {
         size_t map_size = 0;
         size_t map_offset = 0;
         uint64_t map_flags = 0;
         ret = memory_tracker_get_map_prop(tracker, va, &map_size, &map_offset, &map_flags);
         if (ret == ENPU_SUCCESS) {
-            ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, va, map_size, map_offset, *new_handle, map_flags);
+            ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, va, map_size, map_offset, allocated_handle, map_flags);
         } else {
-            ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, va, *size, 0, *new_handle, 0);
+            ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMapMem, va, alloc_size, 0, allocated_handle, 0);
         }
     }
     if (ret != ACL_RT_SUCCESS) {
-        LOG_ERROR("Map mem failed.");
-        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtFreePhysical, *new_handle);
-        CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Free physical failed.");
+        LOG_ERROR("Map mem failed, ret=%d.", ret);
+        free_swap_handle(allocated_handle);
+        if (reserved) {
+            release_reserved_va(va);
+        }
         return ENPU_FAIL;
     }
 
     void *src = (void *)((uintptr_t)(*executor->base_ref) + offset);
-    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMemcpy, va, *size, src, *size, RT_MEMCPY_HOST_TO_DEVICE);
+    ret = RUNTIME_HOOK_CALL(rt_library_entry, rtMemcpy, va, alloc_size, src, alloc_size, RT_MEMCPY_HOST_TO_DEVICE);
     if (ret != ACL_RT_SUCCESS) {
-        LOG_ERROR("Swap in memcpy failed.");
-        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtFreePhysical, *new_handle);
-        CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Free physical failed.");
+        LOG_ERROR("Swap in memcpy failed, ret=%d.", ret);
+        if (unmap_swap_va(va)) {
+            free_swap_handle(allocated_handle);
+            if (reserved) {
+                release_reserved_va(va);
+            }
+        }
         return ENPU_FAIL;
     }
 
-    if (flag) {
-        ret = RUNTIME_HOOK_CALL(rt_library_entry, rtUnmapMem, va);
-        CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Unmap va and pa failed.");
+    if (reserved) {
+        if (!unmap_swap_va(va)) {
+            return ENPU_FAIL;
+        }
         ret = RUNTIME_HOOK_CALL(rt_library_entry, rtReleaseMemAddress, va);
-        CHECK_COND_RETURN_ERROR_CODE(ret != ACL_RT_SUCCESS, "Release va failed.");
+        if (ret != ACL_RT_SUCCESS) {
+            LOG_ERROR("Release va failed, ret=%d.", ret);
+            free_swap_handle(allocated_handle);
+            return ENPU_FAIL;
+        }
     }
 
+    *size = alloc_size;
+    *new_handle = allocated_handle;
     return ENPU_SUCCESS;
 }
 swap_executor_t *swap_executor_create_ref(void **base_ref)

@@ -221,6 +221,7 @@ int shm_free(shm_state_t *state, int vnpu_id);
 /* 进程级 swap buffer 分配/释放：偏移与大小记录在 processes[slot] */
 int shm_alloc_per_process(shm_state_t *state, int vnpu_id, int slot, uint64_t size);
 int shm_free_per_process(shm_state_t *state, int vnpu_id, int slot);
+int shm_reset_expired_vnpu(shm_state_t *state, int vnpu_id);
 /* 聚合查询: 该 vNPU 是否"存在活跃进程且全部已换出"（空 vNPU 返回 false） */
 int shm_manager_get_vnpu_all_swapped(shm_manager_t *mgr, int phy_id, int vnpu_id, bool *swapped);
 void shm_print_free_block_info(void);
