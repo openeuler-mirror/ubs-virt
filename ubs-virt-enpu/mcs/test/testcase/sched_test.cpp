@@ -19,9 +19,12 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "mcs_sched.h"
 
@@ -116,6 +119,50 @@ TEST_F(SchedTest, NormalLaunchResetsBurstWhenNoHighPriorityIsActive)
     mcs_before_launch(&state_, 0, 0);
     EXPECT_EQ(state_.high_launch_count, 0U);
     EXPECT_GT(state_.last_kernel_time_ns[0], 0U);
+}
+
+TEST_F(SchedTest, ConcurrentTimestampAccess)
+{
+    ASSERT_EQ(pthread_mutex_init(&state_.mcs_mutex, nullptr), 0);
+    state_.vnpu_priority[0] = 0;
+    state_.vnpu_priority[1] = 1;
+
+    constexpr int kIterations = 1000;
+    std::atomic<bool> start{false};
+    std::vector<std::thread> threads;
+    threads.emplace_back([&]() {
+        while (!start.load(std::memory_order_acquire)) {}
+        for (int i = 0; i < kIterations; ++i) {
+            mcs_before_launch(&state_, 1, 1);
+        }
+    });
+    threads.emplace_back([&]() {
+        while (!start.load(std::memory_order_acquire)) {}
+        for (int i = 0; i < kIterations; ++i) {
+            mcs_before_launch(&state_, 0, 0);
+        }
+    });
+    threads.emplace_back([&]() {
+        while (!start.load(std::memory_order_acquire)) {}
+        for (int i = 0; i < kIterations; ++i) {
+            mcs_mark_active(&state_, 1);
+        }
+    });
+    threads.emplace_back([&]() {
+        while (!start.load(std::memory_order_acquire)) {}
+        for (int i = 0; i < kIterations; ++i) {
+            (void)mcs_has_high_priority_active(&state_, 0);
+        }
+    });
+
+    start.store(true, std::memory_order_release);
+    for (auto &thread : threads) {
+        thread.join();
+    }
+
+    EXPECT_GT(state_.last_kernel_time_ns[0], 0U);
+    EXPECT_GT(state_.last_kernel_time_ns[1], 0U);
+    EXPECT_EQ(pthread_mutex_destroy(&state_.mcs_mutex), 0);
 }
 
 TEST_F(SchedTest, BurstLimitPreventsNormalPriorityStarvation)

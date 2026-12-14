@@ -122,7 +122,7 @@ void mcs_mark_active(mcs_shared_state_t *state, int vnpu_id)
     if (state == NULL || vnpu_id < 0 || vnpu_id >= MCS_MAX_VNPU) {
         return;
     }
-    state->last_kernel_time_ns[vnpu_id] = mcs_ns_now();
+    __atomic_store_n(&state->last_kernel_time_ns[vnpu_id], mcs_ns_now(), __ATOMIC_RELEASE);
 }
 
 int mcs_has_high_priority_active(mcs_shared_state_t *state, int my_vnpu_id)
@@ -147,7 +147,7 @@ int mcs_has_high_priority_active(mcs_shared_state_t *state, int my_vnpu_id)
         if (state->vnpu_priority[i] != 1) {
             continue;
         }
-        uint64_t last = state->last_kernel_time_ns[i];
+        uint64_t last = __atomic_load_n(&state->last_kernel_time_ns[i], __ATOMIC_ACQUIRE);
         if (last == 0) {
             continue;
         }
@@ -227,7 +227,7 @@ void mcs_before_launch(mcs_shared_state_t *state, int vnpu_id, uint8_t my_priori
 
     if (my_priority == 1) {
         (void)pthread_mutex_lock(&state->mcs_mutex);
-        state->last_kernel_time_ns[vnpu_id] = mcs_ns_now();
+        __atomic_store_n(&state->last_kernel_time_ns[vnpu_id], mcs_ns_now(), __ATOMIC_RELEASE);
         mcs_count_high_launch(state);
         (void)pthread_mutex_unlock(&state->mcs_mutex);
         return;
@@ -249,5 +249,5 @@ void mcs_before_launch(mcs_shared_state_t *state, int vnpu_id, uint8_t my_priori
         mcs_ns_sleep(MCS_WAIT_SLEEP_NS);
     }
 
-    state->last_kernel_time_ns[vnpu_id] = mcs_ns_now();
+    __atomic_store_n(&state->last_kernel_time_ns[vnpu_id], mcs_ns_now(), __ATOMIC_RELEASE);
 }

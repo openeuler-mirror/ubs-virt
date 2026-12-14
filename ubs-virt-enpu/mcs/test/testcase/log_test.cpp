@@ -13,14 +13,19 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <gtest/gtest.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 
 #include "mcs_log.h"
+
+extern "C" int mcs_test_wait_process_timeout(pid_t pid, int timeout_sec);
 
 namespace {
 std::string LogDir()
@@ -184,6 +189,30 @@ TEST_F(LogTest, QueueRejectsOperationsAfterShutdown)
     LogMessage msg = MakeMessage("closed");
     EXPECT_EQ(log_queue_push(&queue, &msg), ENPU_FAIL);
     EXPECT_EQ(log_queue_pop(&queue, &msg), ENPU_FAIL);
+}
+
+TEST_F(LogTest, TerminatesAndReapsTimedOutChild)
+{
+    pid_t child = fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        for (;;) {
+            pause();
+        }
+    }
+
+    EXPECT_EQ(mcs_test_wait_process_timeout(child, 0), ENPU_FAIL);
+
+    int status = 0;
+    errno = 0;
+    pid_t result = waitpid(child, &status, WNOHANG);
+    int wait_errno = errno;
+    if (result == 0) {
+        EXPECT_EQ(kill(child, SIGKILL), 0);
+        EXPECT_EQ(waitpid(child, &status, 0), child);
+    }
+    EXPECT_EQ(result, -1);
+    EXPECT_EQ(wait_errno, ECHILD);
 }
 
 TEST_F(LogTest, RecognizesOnlyCurrentProcessLogFiles)
