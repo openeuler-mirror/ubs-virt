@@ -79,7 +79,7 @@ bool memory_check_elastic(size_t requested)
 int guard_memory(size_t requested, bool swap_enabled)
 {
     file_lock lock = file_lock_create(lock_path(), LOCK_EX);
-    if (!file_lock_isvalid(&lock)) {
+    if (!file_lock_isvalid(&lock) || !lock.held) {
         LOG_ERROR("Guard memory failed to create file lock!");
         file_lock_destroy(&lock);
         return ACL_ERROR_FAILURE;

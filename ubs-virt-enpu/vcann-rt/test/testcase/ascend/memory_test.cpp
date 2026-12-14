@@ -614,10 +614,16 @@ TEST_F(MemoryTest, aclrtFreePhysicalImplShmStateNonnull)
 TEST_F(MemoryTest, aclrtMapMemImplShmStateNonnull)
 {
     StubShmStateNonnull();
-    MOCKER(swap_hook_map_mem, int(swap_hook_t *, void *, size_t, size_t, rtDrvMemHandle *, uint64_t))
+    memory_tracker_t *tracker = memory_tracker_create(1);
+    ASSERT_NE(tracker, nullptr);
+    memory_tracker_t *originalTracker = g_fake_swap_hook.tracker;
+    g_fake_swap_hook.tracker = tracker;
+    MOCKER(swap_hook_map_mem, int(swap_hook_t *, void *, size_t, size_t, rtDrvMemHandle *, uint64_t, MapRecordNode **))
         .stubs()
         .will(returnValue(ENPU_SUCCESS));
     EXPECT_EQ(aclrtMapMemImpl(nullptr, 0, 0, nullptr, 0), RT_ERROR_NONE);
+    g_fake_swap_hook.tracker = originalTracker;
+    EXPECT_EQ(memory_tracker_destroy(tracker), ENPU_SUCCESS);
 }
 
 TEST_F(MemoryTest, aclrtUnmapMemImplShmStateNonnull)

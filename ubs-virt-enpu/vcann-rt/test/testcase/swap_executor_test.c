@@ -66,13 +66,11 @@ static void test_swap_out_success(void)
     int add_ret = memory_tracker_add(tracker, test_ptr, 4096, handle, false);
     TEST_ASSERT_EQ(add_ret, ENPU_SUCCESS, "add should succeed");
 
-    memory_record_t *record = memory_tracker_find(tracker, test_ptr);
-    TEST_ASSERT_NE(record, NULL, "find should succeed");
-
-    memory_record_t *records[1] = {record};
-
     uint64_t act_swapped = 0;
-    int ret = swap_executor_swap_out(executor, tracker, records, 1, 0, &act_swapped);
+    pthread_mutex_lock(&tracker->lock);
+    memory_record_t *records[1] = {memory_tracker_find(tracker, test_ptr)};
+    int ret = records[0] != NULL ? swap_executor_swap_out(executor, tracker, records, 1, 0, &act_swapped) : ENPU_FAIL;
+    pthread_mutex_unlock(&tracker->lock);
     TEST_ASSERT_EQ(ret, ENPU_SUCCESS, "swap_out should succeed");
 
     memory_tracker_destroy(tracker);
@@ -97,14 +95,20 @@ static void test_swap_out_multiple_records(void)
         TEST_ASSERT_EQ(add_ret, ENPU_SUCCESS, "add should succeed");
     }
 
+    pthread_mutex_lock(&tracker->lock);
     memory_record_t *records[3];
+    bool found_all = true;
     for (int i = 0; i < 3; i++) {
         records[i] = memory_tracker_find(tracker, ptrs[i]);
-        TEST_ASSERT_NE(records[i], NULL, "find should succeed");
+        if (records[i] == NULL) {
+            found_all = false;
+            break;
+        }
     }
 
     uint64_t act_swapped = 0;
-    int ret = swap_executor_swap_out(executor, tracker, records, 3, 0, &act_swapped);
+    int ret = found_all ? swap_executor_swap_out(executor, tracker, records, 3, 0, &act_swapped) : ENPU_FAIL;
+    pthread_mutex_unlock(&tracker->lock);
     TEST_ASSERT_EQ(ret, ENPU_SUCCESS, "swap_out multiple should succeed");
 
     memory_tracker_destroy(tracker);
@@ -126,13 +130,11 @@ static void test_swap_out_failure(void)
     int add_ret = memory_tracker_add(tracker, test_ptr, 4096, handle, false);
     TEST_ASSERT_EQ(add_ret, ENPU_SUCCESS, "add should succeed");
 
-    memory_record_t *record = memory_tracker_find(tracker, test_ptr);
-    TEST_ASSERT_NE(record, NULL, "find should succeed");
-
-    memory_record_t *records[1] = {record};
-
     uint64_t act_swapped = 0;
-    int ret = swap_executor_swap_out(executor, tracker, records, 1, 0, &act_swapped);
+    pthread_mutex_lock(&tracker->lock);
+    memory_record_t *records[1] = {memory_tracker_find(tracker, test_ptr)};
+    int ret = records[0] != NULL ? swap_executor_swap_out(executor, tracker, records, 1, 0, &act_swapped) : ENPU_FAIL;
+    pthread_mutex_unlock(&tracker->lock);
     TEST_ASSERT_EQ(ret, ENPU_SUCCESS, "swap_out should succeed (stubs always succeed)");
 
     memory_tracker_destroy(tracker);
