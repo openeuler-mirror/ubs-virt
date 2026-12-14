@@ -420,9 +420,9 @@ enpu-cli alloc [--allocation-id <UUID>] [-n <aicore_percent>]
 | `-l/--limit <MiB>` | 否，配合 `-r` 使用 | HBM Limit，单位 MiB，不得小于 Request。省略时默认等于 Request。 |
 | `-m <MiB>` | 与 `-r` 二选一 | 同时将 HBM Request 和 Limit 设置为相同的正数。 |
 | `-p <policy>` | 普通优先级必填 | `fixed-share`、`elastic`、`best-effort`，也可使用 `1/2/3`。高优先级实际使用 `3`。 |
-| `--vnpu-priority 0|1` | 否 | `0` 普通优先级（默认），`1` 高优先级；仅接受单个字符 `0` 或 `1`。 |
+| `--vnpu-priority 0\|1` | 否 | `0` 普通优先级（默认），`1` 高优先级；仅接受单个字符 `0` 或 `1`。 |
 | `-d <phy_id>` | 否 | 指定物理卡；省略或传 `-1` 时由 manager 自动选择。 |
-| `--swap-order 0|1|2` | 否 | 换出顺序：`0` 最先、`1` 默认、`2` 最后换出。 |
+| `--swap-order 0\|1\|2` | 否 | 换出顺序：`0` 最先、`1` 默认、`2` 最后换出。 |
 | `-u <pod_uid>` | 否 | Pod UID 元数据。 |
 | `-c <container_name>` | 否 | 容器名元数据。 |
 
@@ -471,11 +471,7 @@ vNPU Allocated:
 enpu-cli status
 ```
 
-该命令调用 `GET /api/v1/allocations`，输出 `Allocation Status:` 以及 allocation 列表 JSON：
-
-```bash
-enpu-cli status
-```
+该命令调用 `GET /api/v1/allocations`，输出 `Allocation Status:` 以及 allocation 列表 JSON。
 
 返回字段见下方[查询分配](#查询分配)。
 
@@ -654,16 +650,16 @@ curl --unix-socket /run/enpu/enpu-manager.sock -X POST http://localhost/api/v1/c
 
 **表 7 请求字段**
 
-| 字段               | 类型    | 必填 | 说明                                                                                       |
-|:-------------------|:--------|:-----|:-------------------------------------------------------------------------------------------|
+| 字段 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
 | `allocation_id` | string | 否 | 未传时由 manager 生成；传入时检查重复，已有分配返回 409，不比较其他参数。 |
-| `aicore_quota`     | int     | 普通优先级必填 | 普通优先级范围 1~100；策略 `1`/`2` 下用于 AICore 配额限制，策略 `3` 下仍需填写但不用于限制算力。高优先级可省略，实际使用 0。 |
-| `hbm_quota`        | int | 与 `hbm_request` 二选一必填 | HBM Request（保底预留），单位 MB，必须大于 0。 |
-| `hbm_limit`        | int | 否   | HBM Limit（硬上限），单位 MB。未填时默认等于最终 HBM Request。                                          |
-| `sched_policy`     | int     | 普通优先级必填 | 调度策略：`1`=fixed-share，`2`=elastic，`3`=best-effort；高优先级可省略，实际使用 `3`。 |
-| `vnpu_priority`    | int     | 否   | vNPU 优先级：`0`=普通优先级（默认），`1`=高优先级。 |
+| `aicore_quota` | int | 普通优先级必填 | 普通优先级范围 1~100；策略 `1`/`2` 下用于 AICore 配额限制，策略 `3` 下仍需填写但不用于限制算力。高优先级可省略，实际使用 0。 |
+| `hbm_quota` | int | 与 `hbm_request` 二选一必填 | HBM Request（保底预留），单位 MB，必须大于 0。 |
+| `hbm_limit` | int | 否 | HBM Limit（硬上限），单位 MB。未填时默认等于最终 HBM Request。 |
+| `sched_policy` | int | 普通优先级必填 | 调度策略：`1`=fixed-share，`2`=elastic，`3`=best-effort；高优先级可省略，实际使用 `3`。 |
+| `vnpu_priority` | int | 否 | vNPU 优先级：`0`=普通优先级（默认），`1`=高优先级。 |
 | `swap_order` | int | 否 | 换出顺序：`0` 最先换出，`1` 默认，`2` 最后换出。同一顺序先换出最久未执行的候选。 |
-| `phy_id`           | int     | 否   | 指定物理卡：`-1`=由 enpu-manager 自动选择（默认）；`>=0`=直接分配到该卡（跳过自动决策）。     |
+| `phy_id` | int | 否 | 指定物理卡：`-1`=由 enpu-manager 自动选择（默认）；`>=0`=直接分配到该卡（跳过自动决策）。 |
 | `pod_uid` | string | 否 | Pod 元数据，可重复，未填为空字符串。 |
 | `container_name` | string | 否 | 容器名元数据，可重复，未填为空字符串。 |
 
