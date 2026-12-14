@@ -305,8 +305,6 @@ RPM将服务配置为 `ub-device-manager` 用户运行。systemd创建运行目�
 
 服务账户通过 `qemu:///system` 连接本地libvirt。部署时在 `/etc/libvirt/libvirtd.conf` 设置 `auth_unix_rw = "none"`，关闭libvirt Unix读写Socket的连接认证；服务账户仍需具备该Socket的文件访问权限。修改后重启libvirtd，操作步骤见[安装部署指导](./install.md#222-安装虚拟化组件)。
 
-TOML配置在进程启动时读取，主要控制日志级别、轮转和XML输入大小；修改后需要重启。路径加载顺序为存在的 `UBDM_CONFIG_PATH` 文件、`/etc/ub_device_manager/ub_device_manager.toml`、程序包内默认副本，不合并多个文件。具体操作见[配置文件说明](./configuration.md)和[安装部署指导](./install.md)。
-
 日志默认写入 `/var/log/ub_device_manager/ub_device_manager.log`，支持轮转、压缩及可选标准输出。请求ID通过ContextVar关联同次请求中的日志，日志消息和CLI展示内容还会过滤控制字符。
 
 | 源码入口 | 对应设计 |

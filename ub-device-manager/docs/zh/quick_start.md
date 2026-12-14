@@ -103,7 +103,7 @@ cd ubs-virt/ub-device-manager
 
     ```bash
     modprobe ubmempfd
-    modprobe vfio_ub
+    modprobe vfio-ub
     ```
 
 3. 检查模块是否已加载：
@@ -183,7 +183,7 @@ cd ubs-virt/ub-device-manager
 
     ```bash
     export ENABLE_AI=true
-    env ENABLE_AI=true dnf install -y ubs-engine
+    dnf install -y ubs-engine
     ```
 
 2. 安装客户端运行时库、UBS Engine Python API及依赖工具：

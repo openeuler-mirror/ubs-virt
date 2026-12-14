@@ -103,7 +103,7 @@ cd ubs-virt/ub-device-manager
 
     ```bash
     modprobe ubmempfd
-    modprobe vfio_ub
+    modprobe vfio-ub
     ```
 
 3. Check whether the modules are loaded:
@@ -183,7 +183,7 @@ cd ubs-virt/ub-device-manager
 
     ```bash
     export ENABLE_AI=true
-    env ENABLE_AI=true dnf install -y ubs-engine
+    dnf install -y ubs-engine
     ```
 
 2. Install the client runtime libraries, UBS Engine Python API, and dependent tools:

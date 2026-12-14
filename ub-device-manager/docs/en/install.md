@@ -83,7 +83,22 @@ dmidecode-3.5-4.oe2403sp4.aarch64
 2. If the output contains `Python dependencies available`, the Python dependencies are installed.
 
 > [!NOTE]
-> If all checks in 2.1.1 through 2.1.4 meet the requirements, skip section 2.2. Otherwise, perform the operations in section 2.2 to install the missing dependencies.
+> If all checks in sections 2.1.1 through 2.1.4 pass, you can skip package installation. Still complete section 2.1.5 and verify the libvirtd and QEMU settings in steps 2 through 8 of [Installing Virtualization Components](#222-installing-virtualization-components).
+
+#### 2.1.5 Loading and Checking Kernel Modules for UB Passthrough
+
+1. Load the kernel modules related to UB passthrough:
+
+    ```bash
+    modprobe ubmempfd
+    modprobe vfio-ub
+    ```
+
+2. Check whether the modules are loaded:
+
+    ```bash
+    lsmod | grep -E 'ubmempfd|vfio_ub'
+    ```
 
 ### 2.2 Installing Dependencies
 
@@ -138,25 +153,50 @@ dmidecode-3.5-4.oe2403sp4.aarch64
     vi /etc/libvirt/libvirtd.conf
     ```
 
-3. Set `auth_unix_rw` to `"none"`. If this configuration item already exists, modify and uncomment the original configuration to avoid adding a duplicate entry. This configuration disables connection authentication for the local Unix read/write socket.
+3. Configure authentication for the local Unix read/write socket and set up libvirtd logging. Setting `auth_unix_rw = "none"` disables authentication for this socket. If an entry already exists, uncomment and update it to avoid duplicates.
 
     ```ini
     auth_unix_rw = "none"
+    log_level = 2
+    log_outputs = "2:file:/var/log/libvirt/libvirtd.log"
     ```
 
-4. After saving, restart libvirtd to apply the configuration:
+4. Edit the QEMU configuration file:
+
+    ```bash
+    vi /etc/libvirt/qemu.conf
+    ```
+
+5. Set the following configuration items and retain the device access configuration required by this example:
+
+    ```ini
+    user = "root"
+    group = "root"
+    seccomp_sandbox = 0
+    namespaces = []
+
+    cgroup_device_acl = [
+        "/dev/null", "/dev/full", "/dev/zero",
+        "/dev/random", "/dev/urandom",
+        "/dev/ptmx", "/dev/kvm",
+        "/dev/vfio/vfio", "/dev/ubmempfd",
+        "/dev/rtc"
+    ]
+    ```
+
+6. After saving, restart libvirtd to apply the configuration:
 
     ```bash
     systemctl restart libvirtd
     ```
 
-5. Verify basic functionality by running the following `virsh` command:
+7. Verify basic functionality by running the following `virsh` command:
 
     ```bash
     virsh list --all
     ```
 
-6. Check the libvirtd service status. If the status is `active (running)`, libvirtd has started successfully.
+8. Check the libvirtd service status. If the status is `active (running)`, libvirtd has started successfully.
 
     ```bash
     systemctl status libvirtd

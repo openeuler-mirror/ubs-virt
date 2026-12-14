@@ -449,8 +449,11 @@ A request usually contains the following response headers:
 | 534 | Device unbinding failed. |
 | 543 | An XML construction error occurred or Type 131 retrieval failed. |
 | 544 | VM definition or startup failed. |
-| 545 | Device selection failed, including insufficient idle NPUs that meet the affinity policy, a specified device that does not exist or is already bound, or XML memory binding that references a NUMA node that does not exist on the host (the XML must be corrected). |
+| 545 | Device selection failed, including insufficient idle NPUs that meet the affinity policy, a specified device that does not exist or is already bound, or XML memory binding that references a NUMA node that does not exist on the host (the XML must be corrected). This also applies when no paired NIC VFE is available or the NPU cannot be mapped to a unique NIC PFE and VFE. |
+| 546 | Before binding devices, the server could not determine whether an H2N link check was required. |
+| 547 | During VM creation, the H2N link check failed before NIC VFE configuration. For example, the links did not remain healthy for the required duration before the timeout. Standalone NPU binding skips this check. |
 | 548 | No unbindable device is found under the specified bus instance. |
+| 549 | NIC VFE configuration failed, for example, when setting the MAC address or SVLAN. |
 
 > [!NOTE]
 > Some of these status codes are custom status codes defined by this project.
