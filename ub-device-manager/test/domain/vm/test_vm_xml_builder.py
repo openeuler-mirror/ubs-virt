@@ -84,6 +84,84 @@ class TestValidateInputXml:
             VmXmlBuilder().validate_input_xml("<domain>")
 
 
+class TestCvm:
+    def test_combines_cca_with_managed_hostdev_and_ub_mapping(self):
+        xml = """
+        <domain type='kvm'>
+          <os><type arch='aarch64' machine='virt-8.2'>hvm</type></os>
+        </domain>
+        """
+        builder = VmXmlBuilder()
+        bind_result = make_bind_result(guids=("guid-1", "guid-2"))
+        expected_size = bind_result.size
+        builder.validate_input_xml(xml, cvm=True)
+        root = parse(builder.build(xml, bind_result, cvm=True))
+        regular = parse(builder.build(xml, bind_result, cvm=False))
+        assert regular.find("launchSecurity") is None
+        assert root.find("launchSecurity").attrib == {"type": "cca", "hisi-cca-enable": "yes"}
+        assert root.find("devices/controller[@type='ub']") is not None
+        hostdevs = root.findall("devices/hostdev[@type='ub']")
+        assert len(hostdevs) == 2
+        assert all(hostdev.get("managed") == "yes" for hostdev in hostdevs)
+        assert all("iommufd" not in hostdev.attrib for hostdev in hostdevs)
+        assert root.findtext("iommufds") == regular.findtext("iommufds") == "1"
+        assert [hostdev.get("iommufd") for hostdev in regular.findall("devices/hostdev[@type='ub']")] == [
+            "1", "1",
+        ]
+        assert root.find("devices/iommu[@model='ummu']") is not None
+        commandlines = root.findall(f"{{{QEMU_NS}}}commandline")
+        assert len(commandlines) == 1
+        assert [arg.get("value") for arg in commandlines[0]] == [
+            "-machine",
+            "virt-8.2,confidential-guest-support=rme0,usb=off,gic-version=3,"
+            "dump-guest-core=off,acpi=on,its=on,kernel_irqchip=on",
+            "-device",
+            f"ubmem_vmmu,tid=11,uba=22,size={expected_size}",
+        ]
+
+    @pytest.mark.parametrize("machine", ["virt", "virt-8.1", "virt-9.0"])
+    def test_rejects_unsupported_cvm_machine(self, machine):
+        xml = f"<domain><os><type arch='aarch64' machine='{machine}'>hvm</type></os></domain>"
+        with pytest.raises(ValueError, match="CVM requires virt-8[.]2 machine"):
+            VmXmlBuilder().validate_input_xml(xml, cvm=True)
+
+    def test_regular_vm_preserves_custom_qemu_args(self):
+        xml = f"""
+        <domain type='kvm' xmlns:qemu='{QEMU_NS}'>
+          <qemu:commandline><qemu:arg value='-no-reboot'/></qemu:commandline>
+        </domain>
+        """
+        builder = VmXmlBuilder()
+        builder.validate_input_xml(xml)
+        bind_result = make_bind_result()
+        root = parse(builder.build(xml, bind_result))
+        commandlines = root.findall(f"{{{QEMU_NS}}}commandline")
+        assert len(commandlines) == 1
+        assert [arg.get("value") for arg in commandlines[0]] == [
+            "-no-reboot",
+            "-device",
+            f"ubmem_vmmu,tid=11,uba=22,size={bind_result.size}",
+        ]
+
+    @pytest.mark.parametrize("existing_xml", [
+        '<qemu:commandline/>',
+        '<qemu:commandline><qemu:arg value="-no-reboot"/></qemu:commandline>',
+        '<launchSecurity type="cca"/>',
+        '<qemu:commandline><qemu:arg value="-machine"/></qemu:commandline>',
+        '<qemu:commandline><qemu:arg value="-object=rme-guest,id=rme0"/></qemu:commandline>',
+        '<qemu:commandline><qemu:arg value="vfio-ub,id=test"/></qemu:commandline>',
+    ])
+    def test_rejects_conflicting_cvm_configuration(self, existing_xml):
+        xml = f"""
+        <domain xmlns:qemu='{QEMU_NS}'>
+          <os><type arch='aarch64' machine='virt-8.2'>hvm</type></os>
+          {existing_xml}
+        </domain>
+        """
+        with pytest.raises(ValueError, match="already contains"):
+            VmXmlBuilder().validate_input_xml(xml, cvm=True)
+
+
 class TestBuild:
     async def test_rejects_empty_devices(self):
         bind_result = make_bind_result()

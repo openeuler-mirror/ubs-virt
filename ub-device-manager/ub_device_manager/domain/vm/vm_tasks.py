@@ -119,22 +119,24 @@ class PrepareVmXmlTask(AsyncTask):
             raise InvalidCreateVmRequest("xml_text is empty")
         if request.xml_path is not None and not request.xml_path.strip():
             raise InvalidCreateVmRequest("xml_path is empty")
-        expected_nic_count = len(request.npu_ids) if request.npu_ids else (request.npu_count or 0)
+        requested_npu_count = len(request.npu_ids) if request.npu_ids else (request.npu_count or 0)
+        if request.cvm and request.need_nic:
+            raise InvalidCreateVmRequest("cvm cannot be used with need_nic")
+        if (request.cvm or request.need_nic) and requested_npu_count == 0:
+            raise InvalidCreateVmRequest("npu_ids or npu_count is required")
         if not request.need_nic:
             if request.mac_list is not None:
                 raise InvalidCreateVmRequest("mac_list requires need_nic")
             if request.svlan is not None:
                 raise InvalidCreateVmRequest("svlan requires need_nic")
             return
-        if expected_nic_count == 0:
-            raise InvalidCreateVmRequest("need_nic requires npu_ids or npu_count")
         if request.svlan is not None:
             try:
                 normalize_svlan(request.svlan)
             except ValueError as exc:
                 raise InvalidCreateVmRequest(str(exc)) from exc
         # Fill the request so later tasks configure exactly the MAC addresses selected here.
-        request.mac_list = PrepareVmXmlTask._resolve_mac_list(request.mac_list, expected_nic_count)
+        request.mac_list = PrepareVmXmlTask._resolve_mac_list(request.mac_list, requested_npu_count)
 
     @staticmethod
     def _resolve_mac_list(mac_list: Optional[List[str]], expected_count: int) -> List[str]:
@@ -206,7 +208,7 @@ class PrepareVmXmlTask(AsyncTask):
                 )
 
         try:
-            xml_builder.validate_input_xml(xml_input)
+            xml_builder.validate_input_xml(xml_input, cvm=request.cvm is True)
         except (ParseError, ValueError) as exc:
             logger.error("Invalid XML input: {}", exc)
             raise InvalidCreateVmRequest("invalid xml input") from exc
@@ -246,6 +248,8 @@ class BuildAndStartVmTask(AsyncTask):
             await self.vm_client.define_and_start(xml)
             logger.info("Create VM finished without UB devices")
             return
+        request: CreateVmRequest = self.context.get(CREATE_VM_REQUEST_CONTEXT_KEY)
+        cvm = bool(request and request.cvm)
         device_list = [
             {"device_id": device.id, "device_type": device.type}
             for device in bind_result.devices
@@ -271,7 +275,7 @@ class BuildAndStartVmTask(AsyncTask):
                         nic_pairs, mac_list, svlan=self._nic_svlan())
                 except Exception as exc:
                     raise NicConfigurationFailed(ensure_terminal_period(str(exc))) from exc
-            final_xml = self.xml_builder.build(xml, bind_result, smbios_type131=smbios_type131)
+            final_xml = self.xml_builder.build(xml, bind_result, smbios_type131=smbios_type131, cvm=cvm)
             await self.vm_client.define_and_start(final_xml)
         except BaseException:
             # Preserve the original failure if rollback also fails.

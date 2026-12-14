@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class CreateVmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    cvm: bool = False
     xml_text: Optional[str] = None
     xml_path: Optional[str] = None
     upi: str

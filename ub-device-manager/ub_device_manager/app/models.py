@@ -31,6 +31,11 @@ class NpuCount(IntEnum):
 
 
 class CreateVmRequest(BaseModel):
+    cvm: Optional[bool] = Field(
+        False,
+        description='Enable Arm CCA launch security for the VM.',
+        examples=[False],
+    )
     affinity_policy: Optional[AffinityPolicy] = Field(
         None,
         description='Only supported with npu_count; cannot be used with npu_ids. required: require NUMA affinity with VM memory. socket: require Socket affinity with VM memory. preferred: prefer Socket affinity, allowing other free NPUs when needed.',

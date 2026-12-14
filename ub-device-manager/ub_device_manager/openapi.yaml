@@ -528,6 +528,11 @@ components:
       required:
         - upi
       properties:
+        cvm:
+          type: boolean
+          default: false
+          description: Enable Arm CCA launch security for the VM.
+          example: false
         affinity_policy:
           type: string
           nullable: true
