@@ -224,6 +224,7 @@ ubdmctl vm create \
 | `--npu_ids` | No | Specifies NPU device IDs. Separate multiple IDs with commas. |
 | `--npu_count` | No | Number of idle NPUs to select automatically. Supported values are `1`, `2`, `4`, and `8`. |
 | `--need_nic` | No | Whether to allocate the paired smart NIC VFE at the same time. The default is `false`. |
+| `--cvm` | No | Enable Arm CCA. Defaults to `false`. Use `--cvm true` with a CCA-capable AArch64 environment. |
 | `--affinity_policy` | No | Affinity policy between memory and NPUs: `required`, `socket`, or `preferred`. If omitted, the original device selection behavior is retained. |
 
 Parameter requirements:

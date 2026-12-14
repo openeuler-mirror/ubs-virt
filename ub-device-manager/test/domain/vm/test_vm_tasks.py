@@ -127,10 +127,14 @@ class TestPrepareVmXmlTaskValidation:
         with pytest.raises(InvalidCreateVmRequest, match="xml_text is empty"):
             await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
 
-    async def test_need_nic_requires_npu_request(self):
-        request = make_request(need_nic=True, mac_list=[MAC_1])
+    @pytest.mark.parametrize("overrides", [
+        {"need_nic": True, "mac_list": [MAC_1]},
+        {"cvm": True},
+    ])
+    async def test_nic_or_cvm_requires_npu_request(self, overrides):
+        request = make_request(**overrides)
 
-        with pytest.raises(InvalidCreateVmRequest, match="need_nic requires npu_ids or npu_count"):
+        with pytest.raises(InvalidCreateVmRequest, match="npu_ids or npu_count is required"):
             await run_task(PrepareVmXmlTask(), {CREATE_VM_REQUEST_CONTEXT_KEY: request})
 
     @pytest.mark.parametrize("overrides", [
@@ -433,6 +437,21 @@ class TestBuildAndStartVmTask:
         mock_define.assert_awaited_once_with(VALID_XML)
         assert not context.get(BIND_RESULT_CONTEXT_KEY)
 
+    @patch.object(VMClient, "define_and_start", new_callable=AsyncMock)
+    async def test_starts_cvm_with_bound_devices(self, mock_define):
+        xml = "<domain type='kvm'><os><type arch='aarch64' machine='virt-8.2'>hvm</type></os></domain>"
+        await run_task(BuildAndStartVmTask(), {
+            CREATE_VM_REQUEST_CONTEXT_KEY: make_request(cvm=True, npu_count=1, xml_text=xml),
+            VM_XML_CONTEXT_KEY: xml,
+            BIND_RESULT_CONTEXT_KEY: make_bind_result(),
+            VM_SMBIOS_CONTEXT_KEY: SmbiosType131(0, 1, 2, 1, 3, 4),
+        })
+        mock_define.assert_awaited_once()
+        final_xml = mock_define.await_args.args[0]
+        assert '<launchSecurity type="cca"' in final_xml
+        assert 'type="ub" managed="yes"' in final_xml
+        assert "type131" in final_xml
+
     @patch.object(VmSmbios, 'get_type131')
     @patch.object(VmXmlBuilder, 'build', return_value='final-xml')
     @patch.object(VMClient, 'define_and_start', new_callable=AsyncMock)
@@ -443,7 +462,7 @@ class TestBuildAndStartVmTask:
             VM_XML_CONTEXT_KEY: VALID_XML, BIND_RESULT_CONTEXT_KEY: bound,
             VM_SMBIOS_CONTEXT_KEY: info,
         })
-        mock_build.assert_called_once_with(VALID_XML, bound, smbios_type131=info)
+        mock_build.assert_called_once_with(VALID_XML, bound, smbios_type131=info, cvm=False)
         mock_read.assert_not_called()
         mock_define.assert_awaited_once_with('final-xml')
 

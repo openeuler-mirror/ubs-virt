@@ -295,6 +295,16 @@ class TestApplication:
         request = mock_client.return_value.__enter__.return_value.request
         assert request.call_args.kwargs['json']['mac_list'] == ['1', '2', '3']
 
+    @patch.object(cli, "get_server_client")
+    async def test_vm_cvm_option_is_forwarded(self, mock_client):
+        request = mock_client.return_value.__enter__.return_value.request
+        request.return_value = httpx.Response(200, json={"msg": "ok"})
+        result = CliRunner().invoke(cli.app, [
+            "vm", "create", "--upi", "0x1", "--xml_path", "/tmp/cvm-base.xml", "--cvm", "true",
+        ])
+        assert result.exit_code == 0, result.output
+        assert request.call_args.kwargs["json"]["cvm"] is True
+
     async def test_help_lists_available_groups(self):
         result = CliRunner().invoke(cli.app, ["--help"])
 

@@ -27,6 +27,7 @@ def create_vm(
     affinity_policy: Optional[str] = None,
     mac_list: Optional[list[str]] = None,
     svlan: Optional[int] = None,
+    cvm: bool = False,
 ) -> Any:
     """
     Create VM.
@@ -43,6 +44,7 @@ def create_vm(
             locally administered address is generated for each NPU. When provided, the count must
             equal the NPU count and the addresses must be unique.
         svlan: SVLAN written to every selected NIC VFE, from 1 to 4094. Defaults to 1 when omitted.
+        cvm: Enable Arm CCA launch security for the VM.
     """
     request = CreateVmRequest(
         xml_text=xml_text,
@@ -54,10 +56,10 @@ def create_vm(
         npu_ids=npu_ids,
         npu_count=npu_count,
         affinity_policy=affinity_policy,
+        cvm=cvm,
     )
     sdk_client = client or UbDeviceManagerClient()
     return sdk_client.post("/vm/create", json=request.model_dump(exclude_none=True))
-
 
 def delete_vm(
     vm_name: str,

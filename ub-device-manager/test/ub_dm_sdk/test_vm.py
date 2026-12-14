@@ -33,8 +33,13 @@ class TestCreateVm:
         assert result == {"msg": "ok"}
         mock_post.assert_called_once_with(
             "/vm/create",
-            json={"xml_text": "<domain/>", "upi": "0x1", "need_nic": True, "npu_count": 2},
+            json={"xml_text": "<domain/>", "upi": "0x1", "need_nic": True, "npu_count": 2, "cvm": False},
         )
+
+    @patch.object(UbDeviceManagerClient, "post")
+    async def test_enables_cvm_in_payload(self, mock_post):
+        create_vm(upi="0x1", xml_text="<domain/>", npu_count=1, cvm=True)
+        assert mock_post.call_args.kwargs["json"]["cvm"] is True
 
     @patch.object(UbDeviceManagerClient, "post")
     async def test_excludes_none_fields(self, mock_post):
@@ -42,7 +47,7 @@ class TestCreateVm:
 
         create_vm(upi="0x1", xml_text="<domain/>")
 
-        assert mock_post.call_args.kwargs["json"] == {"xml_text": "<domain/>", "upi": "0x1", "need_nic": False}
+        assert mock_post.call_args.kwargs["json"] == {"xml_text": "<domain/>", "upi": "0x1", "need_nic": False, "cvm": False}
 
     @patch.object(UbDeviceManagerClient, "post")
     async def test_posts_mac_list(self, mock_post):

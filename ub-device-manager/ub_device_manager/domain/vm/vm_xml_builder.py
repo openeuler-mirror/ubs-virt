@@ -26,18 +26,26 @@ UB_HOSTDEV_EID_OFFSET = 2
 GUID_CONTROLLER_TYPE_VALUE = "2"
 GUID_CONTROLLER_TYPE_INDEX = 3
 MIN_GUID_PARTS_FOR_CONTROLLER_TYPE = 4
+CCA_MACHINE_TYPE = "virt-8.2"
+CCA_MACHINE_OPTIONS = (
+    "confidential-guest-support=rme0,usb=off,gic-version=3,"
+    "dump-guest-core=off,acpi=on,its=on,kernel_irqchip=on"
+)
 
 
 class VmXmlBuilder:
-    def validate_input_xml(self, xml: str) -> None:
+    def validate_input_xml(self, xml: str, cvm: bool = False) -> None:
         root = DefusedET.fromstring(xml)
         self._validate_input_xml(root)
+        if cvm:
+            self._validate_cvm_input(root)
 
     def build(
         self,
         xml: str,
         bind_result: BindNpuDeviceResult,
         smbios_type131: SmbiosType131 | None = None,
+        cvm: bool = False,
     ) -> str:
         bus_guid = bind_result.bus_guid
         devices = [device.model_dump() for device in bind_result.devices]
@@ -51,19 +59,44 @@ class VmXmlBuilder:
             raise ValueError("bus_guid is required to build UB VM XML")
 
         root = self._ensure_qemu_namespace(DefusedET.fromstring(xml))
-        devices_node = self._get_or_create_devices(root)
 
+        devices_node = self._get_or_create_devices(root)
         iommufd_id = self._ensure_iommufds(root)
+        if cvm:
+            self._add_cca_configuration(root)
+            iommufd_id = None
+
         self._add_ub_controller(devices_node, bus_guid, len(devices))
         for index, device in enumerate(devices):
             self._add_ub_hostdev(devices_node, device, index, iommufd_id)
         self._add_iommu(devices_node)
-        self._add_qemu_commandline(root, tid, uba, size)
+        self._append_qemu_args(root, "-device", f"ubmem_vmmu,tid={tid},uba={uba},size={size}")
         if smbios_type131 is not None:
             self._add_smbios_type131(root, smbios_type131)
 
         ET.indent(root, space="  ")
         return ET.tostring(root, encoding="unicode")
+
+    def _validate_cvm_input(self, root: ET.Element) -> None:
+        os_type = root.find("os/type")
+        if os_type is None:
+            raise ValueError("CVM XML requires os/type")
+
+        if os_type.get("arch") != "aarch64":
+            raise ValueError("CVM requires aarch64 architecture")
+
+        if os_type.get("machine") != CCA_MACHINE_TYPE:
+            raise ValueError(f"CVM requires {CCA_MACHINE_TYPE} machine")
+
+        if root.find("launchSecurity") is not None:
+            raise ValueError("CVM input XML already contains launchSecurity")
+
+        if root.find(f"{{{QEMU_NS}}}commandline") is not None:
+            raise ValueError("CVM input XML already contains qemu:commandline")
+
+    def _add_cca_configuration(self, root: ET.Element) -> None:
+        ET.SubElement(root, "launchSecurity", {"type": "cca", "hisi-cca-enable": "yes"})
+        self._append_qemu_args(root, "-machine", f"{CCA_MACHINE_TYPE},{CCA_MACHINE_OPTIONS}")
 
     def _add_smbios_type131(self, root: ET.Element, info: SmbiosType131) -> None:
         os_node = self._find_direct_child(root, "os")
@@ -128,7 +161,6 @@ class VmXmlBuilder:
             return value
 
         iommufds = ET.Element("iommufds")
-        # UB hostdevs below reference this iommufd id through their iommufd attribute.
         iommufds.text = DEFAULT_IOMMUFD_ID
         devices_node = self._find_direct_child(root, "devices")
         insert_index = list(root).index(devices_node) if devices_node is not None else len(root)
@@ -161,7 +193,7 @@ class VmXmlBuilder:
         devices_node: ET.Element,
         device: dict[str, Any],
         index: int,
-        iommufd_id: str,
+        iommufd_id: str | None,
     ) -> None:
         device_guid = device.get("guid")
         if not device_guid:
@@ -173,8 +205,9 @@ class VmXmlBuilder:
             mode="subsystem",
             type="ub",
             managed="yes",
-            iommufd=iommufd_id,
         )
+        if iommufd_id is not None:
+            hostdev.set("iommufd", iommufd_id)
         ET.SubElement(hostdev, "driver", name="vfio")
         source = ET.SubElement(hostdev, "source")
         ET.SubElement(source, "address", guid=device_guid)
@@ -195,21 +228,13 @@ class VmXmlBuilder:
                 return
         ET.SubElement(devices_node, "iommu", model="ummu")
 
-    def _add_qemu_commandline(
-        self,
-        root: ET.Element,
-        tid: int | str,
-        uba: int | str,
-        size: int | str,
-    ) -> None:
-        qemu_commandline = ET.Element(f"{{{QEMU_NS}}}commandline")
-        ET.SubElement(qemu_commandline, f"{{{QEMU_NS}}}arg", value="-device")
-        ET.SubElement(
-            qemu_commandline,
-            f"{{{QEMU_NS}}}arg",
-            value=f"ubmem_vmmu,tid={tid},uba={uba},size={size}",
-        )
-        root.insert(0, qemu_commandline)
+    def _append_qemu_args(self, root: ET.Element, option: str, value: str) -> None:
+        qemu_commandline = root.find(f"{{{QEMU_NS}}}commandline")
+        if qemu_commandline is None:
+            qemu_commandline = ET.Element(f"{{{QEMU_NS}}}commandline")
+            root.insert(0, qemu_commandline)
+        ET.SubElement(qemu_commandline, f"{{{QEMU_NS}}}arg", value=option)
+        ET.SubElement(qemu_commandline, f"{{{QEMU_NS}}}arg", value=value)
 
     def _has_element(
         self,
