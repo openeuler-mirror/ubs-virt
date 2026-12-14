@@ -83,7 +83,22 @@ dmidecode-3.5-4.oe2403sp4.aarch64
 2. 回显中打印'Python dependencies available'，则说明Python依赖已安装。
 
 > [!NOTE] 说明
-> 如果2.1.1 ~ 2.1.4的检查完成后，均满足要求，则跳过2.2章节，否则，执行2.2章节操作，补齐依赖。
+> 如果2.1.1至2.1.4的检查均通过，可跳过软件包安装。仍需执行2.1.5，并按[安装虚拟化组件](#222-安装虚拟化组件)的步骤2至8核对libvirtd和QEMU配置。
+
+#### 2.1.5 加载并检查UB直通内核模块
+
+1. 加载UB直通相关内核模块：
+
+    ```bash
+    modprobe ubmempfd
+    modprobe vfio-ub
+    ```
+
+2. 检查模块是否已加载：
+
+    ```bash
+    lsmod | grep -E 'ubmempfd|vfio_ub'
+    ```
 
 ### 2.2 安装依赖
 
@@ -138,25 +153,50 @@ dmidecode-3.5-4.oe2403sp4.aarch64
     vi /etc/libvirt/libvirtd.conf
     ```
 
-3. 将 `auth_unix_rw` 设置为 `"none"`。若已有该配置项，修改原配置并取消注释，避免重复添加。该配置用于关闭本地Unix读写Socket的连接认证。
+3. 配置本地Unix读写Socket认证和libvirtd日志。`
 
     ```ini
     auth_unix_rw = "none"
+    log_level = 2
+    log_outputs = "2:file:/var/log/libvirt/libvirtd.log"
     ```
 
-4. 保存后重启libvirtd使配置生效；
+4. 编辑QEMU配置文件：
+
+    ```bash
+    vi /etc/libvirt/qemu.conf
+    ```
+
+5. 设置以下配置项，保留本例所需的设备访问配置：
+
+    ```ini
+    user = "root"
+    group = "root"
+    seccomp_sandbox = 0
+    namespaces = []
+
+    cgroup_device_acl = [
+        "/dev/null", "/dev/full", "/dev/zero",
+        "/dev/random", "/dev/urandom",
+        "/dev/ptmx", "/dev/kvm",
+        "/dev/vfio/vfio", "/dev/ubmempfd",
+        "/dev/rtc"
+    ]
+    ```
+
+6. 保存后重启libvirtd使配置生效。
 
     ```bash
     systemctl restart libvirtd
     ```
 
-5. 验证基本功能，执行以下virsh命令：
+7. 验证基本功能，执行以下virsh命令：
 
     ```bash
     virsh list --all
     ```
 
-6. 检查libvirtd服务状态，服务状态为active (running)时，说明libvirtd正常启动完成。
+8. 检查libvirtd服务状态，服务状态为active (running)时，说明libvirtd正常启动完成。
 
     ```bash
     systemctl status libvirtd

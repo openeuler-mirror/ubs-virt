@@ -462,5 +462,8 @@ When a command fails, the error code and error message returned by the server ar
 | 534 | Device unbinding failed. |
 | 543 | Errors related to XML construction or failure to obtain Type 131. |
 | 544 | VM definition or startup failed. |
-| 545 | Device selection failed, including insufficient idle NPUs that meet the affinity policy, specified devices that do not exist or are already bound, and XML memory binding referencing a NUMA node that does not exist on the host (the XML must be corrected). |
+| 545 | Device selection failed, including insufficient idle NPUs that meet the affinity policy, specified devices that do not exist or are already bound, and XML memory binding referencing a NUMA node that does not exist on the host (the XML must be corrected). This also applies when no paired NIC VFE is available or the NPU cannot be mapped to a unique NIC PFE and VFE. |
+| 546 | Before binding devices, the server could not determine whether an H2N link check was required. |
+| 547 | During VM creation, the H2N link check failed before NIC VFE configuration. For example, the links did not remain healthy for the required duration before the timeout. Standalone NPU binding skips this check. |
 | 548 | No unbindable devices were found under the specified bus instance. |
+| 549 | NIC VFE configuration failed, for example, when setting the MAC address or SVLAN. |

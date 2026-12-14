@@ -428,3 +428,12 @@ Deleting a running VM forcibly stops the VM. Deletion undefines the VM and unbin
 - `ids` and `npu_ids` use Python lists of strings, not a single string joined by commas.
 - `need_nic` uses the Python boolean values `True` or `False`.
 - After manually binding devices, use the returned information to configure the XML and create the VM through libvirt. Do not request the automatic creation API to allocate the same devices again.
+
+When you request a paired NIC (`need_nic=True`), the SDK raises `httpx.HTTPStatusError` if the server returns one of the following status codes. Read `response.status_code` on the exception to identify the error.
+
+| Status Code | Description |
+| --- | --- |
+| 545 | Device selection failed. For example, no paired NIC VFE is available or the NPU cannot be mapped to a unique NIC PFE and VFE. |
+| 546 | Before binding devices, the server could not determine whether an H2N link check was required. |
+| 547 | During VM creation, the H2N link check failed before NIC VFE configuration. For example, the links did not remain healthy for the required duration before the timeout. Standalone NPU binding skips this check. |
+| 549 | NIC VFE configuration failed, for example, when setting the MAC address or SVLAN. |

@@ -443,3 +443,12 @@ print(result)
 - `ids`、`npu_ids` 使用Python字符串列表，不使用逗号拼接的单个字符串。
 - `need_nic` 使用Python布尔值 `True` 或 `False`。
 - 手动绑定设备后，使用返回信息配置XML，并通过libvirt创建虚拟机；不要再请求自动创建接口分配同一设备。
+
+申请配套网卡（`need_nic=True`）时，若服务端返回以下错误码，SDK会抛出 `httpx.HTTPStatusError`。可通过异常的 `response.status_code` 查看错误码。
+
+| 状态码 | 说明 |
+| --- | --- |
+| 545 | 设备选择失败，例如没有空闲的配套NIC VFE，或无法确定NPU与NIC PFE、VFE的对应关系。 |
+| 546 | 绑定设备前，服务端无法判断是否需要检查H2N链路。 |
+| 547 | 创建虚拟机时，配置NIC VFE前的H2N链路检查失败，例如链路未在规定时间内达到稳定健康状态。单独绑定NPU时不执行此检查。 |
+| 549 | 配置NIC VFE失败，例如写入MAC地址或设置SVLAN失败。 |

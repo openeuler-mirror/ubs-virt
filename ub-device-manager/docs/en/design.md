@@ -300,8 +300,6 @@ RPM configures the service to run as the `ub-device-manager` user. systemd creat
 
 The service account connects to local libvirt through `qemu:///system`. During deployment, set `auth_unix_rw = "none"` in `/etc/libvirt/libvirtd.conf` to disable connection authentication on the libvirt Unix read/write socket. The service account must still have file access permission to this socket. After the change, restart libvirtd. For the procedure, see [Installation and Deployment Guide](./install.md#222-installing-virtualization-components).
 
-The TOML configuration is read at process startup and mainly controls the log level, rotation, and XML input size; a restart is required after changes. The paths are loaded in the following order: an existing `UBDM_CONFIG_PATH` file, `/etc/ub_device_manager/ub_device_manager.toml`, and the default copy in the package. Multiple files are not merged. For details, see [Configuration File](./configuration.md) and [Installation and Deployment Guide](./install.md).
-
 Logs are written by default to `/var/log/ub_device_manager/ub_device_manager.log`, supporting rotation, compression, and optional standard output. Request IDs correlate logs within the same request through ContextVar, and control characters are filtered from log messages and CLI output.
 
 | Source Code Entry Point | Corresponding Design |
