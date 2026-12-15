@@ -21,6 +21,7 @@ from ub_device_manager.app.models import (
     CreateVmRequest,
     Message,
     NpuDeviceInfo,
+    NsConnectInfo,
     SsuAllocSpaceReq,
     SsuAllocStrategy,
     SsuInfo,
@@ -31,6 +32,8 @@ from ub_device_manager.app.models import (
     UnbindSsuVfeReq,
     VfeForSsu,
 )
+
+VALID_EID = "be10:0123:4567:003f:89ab:cdef:0123:4567"
 
 
 class TestCreateVmRequest:
@@ -205,8 +208,35 @@ class TestSsuModels:
         with pytest.raises(ValidationError):
             SsuSpaceReq(name="vol", nqn="n" * 70)
 
+    @pytest.mark.parametrize("src_eid", ["", VALID_EID, VALID_EID.upper()])
+    async def test_space_request_accepts_urma_src_eid(self, src_eid):
+        assert SsuSpaceReq(name="vol", src_eid=src_eid).src_eid == src_eid
+
+    @pytest.mark.parametrize(
+        "src_eid",
+        [
+            "0x0000",
+            "be10:0123:4567:003f:89ab:cdef:0123:456",
+            "be10:0123:4567:003f:89ab:cdef:0123:45678",
+            "be10-0123-4567-003f-89ab-cdef-0123-4567",
+            "be10:0123:4567:003f:89ab:cdef:0123:456g",
+            "be101234567003f89abcdef01234567",
+            "be10:0123:4567:003f:89ab:cdef:0123:4567 ",
+        ],
+    )
+    async def test_space_request_rejects_invalid_src_eid(self, src_eid):
         with pytest.raises(ValidationError):
-            SsuSpaceReq(name="vol", src_eid="e" * 18)
+            SsuSpaceReq(name="vol", src_eid=src_eid)
+
+    async def test_ns_connect_info_accepts_urma_eids(self):
+        info = NsConnectInfo(src_eid="", tgt_eid=VALID_EID)
+
+        assert info.src_eid == ""
+        assert info.tgt_eid == VALID_EID
+
+    async def test_ns_connect_info_rejects_eid_over_39_chars(self):
+        with pytest.raises(ValidationError):
+            NsConnectInfo(tgt_eid=f"{VALID_EID}:0000")
 
     async def test_perm_request_requires_name_and_nqn(self):
         with pytest.raises(ValidationError):

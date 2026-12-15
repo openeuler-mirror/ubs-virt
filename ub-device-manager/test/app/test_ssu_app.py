@@ -11,8 +11,7 @@
 ##########################################################################################################
 """Unit tests for :mod:`ub_device_manager.app.ssu_app`.
 
-Only the released SSU endpoints are covered: query (list/show), delete and
-alloc.
+Covers query (list/show), delete, alloc, attach and detach endpoints.
 """
 from unittest.mock import patch
 
@@ -26,6 +25,7 @@ from ub_device_manager.constants import (
     SSU_ALLOC_RESULT_CONTEXT_KEY,
     SSU_LIST_CONTEXT_KEY,
     SSU_SHOW_RESULT_CONTEXT_KEY,
+    SSU_SPACE_ATTACH_RESULT_CONTEXT_KEY,
 )
 
 
@@ -45,6 +45,7 @@ ALLOC_BODY = {
     "lba_format": 512,
     "strategy": 2,
 }
+VALID_EID = "be10:0123:4567:003f:89ab:cdef:0123:4567"
 
 
 class TestQueryEndpoints:
@@ -81,3 +82,32 @@ class TestAllocAndDeleteEndpoints:
 
         assert response.status_code == 200
         assert response.json()["msg"] == "Freed vol successfully."
+
+
+class TestAttachAndDetachEndpoints:
+    @pytest.mark.parametrize("src_eid", ["", VALID_EID, VALID_EID.upper()])
+    @patch.object(
+        ssu_app,
+        "AsyncTaskChain",
+        make_fake_chain({SSU_SPACE_ATTACH_RESULT_CONTEXT_KEY: ["/dev/nvme0n1"]}),
+    )
+    async def test_attach_accepts_urma_src_eid(self, src_eid, client):
+        response = client.post("/ssu/attach", json={"name": "vol", "src_eid": src_eid})
+
+        assert response.status_code == 200
+        assert response.json() == {"dev_paths": ["/dev/nvme0n1"]}
+
+    @pytest.mark.parametrize("src_eid", ["", VALID_EID, VALID_EID.upper()])
+    @patch.object(ssu_app, "AsyncTaskChain", make_fake_chain())
+    async def test_detach_accepts_urma_src_eid(self, src_eid, client):
+        response = client.post("/ssu/detach", json={"name": "vol", "src_eid": src_eid})
+
+        assert response.status_code == 200
+        assert response.json()["msg"] == "Detach SSU storage space successfully"
+
+    @pytest.mark.parametrize("src_eid", ["0x0000", "be10:0123:4567:003f:89ab:cdef:0123:456"])
+    async def test_attach_and_detach_reject_invalid_src_eid(self, src_eid, client):
+        for path in ("/ssu/attach", "/ssu/detach"):
+            response = client.post(path, json={"name": "vol", "src_eid": src_eid})
+
+            assert response.status_code == 422

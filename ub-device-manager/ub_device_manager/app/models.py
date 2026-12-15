@@ -137,8 +137,13 @@ class UnbindNpuDeviceRequest(BaseModel):
 
 
 class NsConnectInfo(BaseModel):
-    src_eid: Optional[str] = Field('', description='Source EID.')
-    tgt_eid: Optional[str] = Field('', description='Target EID.')
+    src_eid: Optional[constr(max_length=39)] = Field(
+        '',
+        description='Source EID in URMA colon format. Empty when the local node EID cannot be obtained.',
+    )
+    tgt_eid: Optional[constr(max_length=39)] = Field(
+        '', description='Target EID in URMA colon format.'
+    )
     tgt_nqn: Optional[str] = Field('', description='Target NQN address.')
     host_nqn: Optional[str] = Field('', description='Host NQN.')
     ns_uuid: Optional[str] = Field('', description='Namespace UUID.')
@@ -246,10 +251,12 @@ class SsuSpaceReq(BaseModel):
             'nqn.2014-08.org.nvmexpress:uuid:fedcba98-7654-3210-fedc-ba9876543210'
         ],
     )
-    src_eid: Optional[constr(max_length=17)] = Field(
+    src_eid: Optional[
+        constr(pattern=r'^$|^(?:[0-9a-fA-F]{4}:){7}[0-9a-fA-F]{4}$', max_length=39)
+    ] = Field(
         '',
-        description='Source EID (Endpoint Identifier). Can be empty.',
-        examples=['0x0000'],
+        description='Source EID in URMA colon format (8 groups of 4 hex digits, for example be10:0123:4567:003f:89ab:cdef:0123:4567). Leave empty to let the server obtain the local node EID automatically.',
+        examples=['be10:0123:4567:003f:89ab:cdef:0123:4567'],
     )
 
 
@@ -262,12 +269,10 @@ class SsuAttachResult(BaseModel):
 
 
 class SsuNamespaceInfo(BaseModel):
-    tgt_eid: constr(max_length=64) = Field(
+    tgt_eid: constr(max_length=39) = Field(
         ...,
-        description='Target EID (Endpoint Identifier).',
-        examples=[
-            'nqn.2014-08.org.nvmexpress:uuid:fedcba98-7654-3210-fedc-ba9876543210'
-        ],
+        description='Target EID (Endpoint Identifier) in URMA colon format.',
+        examples=['be10:0123:4567:003f:89ab:cdef:0123:4567'],
     )
     tgt_nqn: constr(max_length=256) = Field(
         ...,

@@ -709,12 +709,14 @@ components:
       properties:
         src_eid:
           type: string
+          maxLength: 39
           default: ""
-          description: Source EID.
+          description: Source EID in URMA colon format. Empty when the local node EID cannot be obtained.
         tgt_eid:
           type: string
+          maxLength: 39
           default: ""
-          description: Target EID.
+          description: Target EID in URMA colon format.
         tgt_nqn:
           type: string
           default: ""
@@ -962,9 +964,13 @@ components:
         src_eid:
           type: string
           default: ""
-          maxLength: 17
-          description: Source EID (Endpoint Identifier). Can be empty.
-          example: "0x0000"
+          maxLength: 39
+          pattern: '^$|^(?:[0-9a-fA-F]{4}:){7}[0-9a-fA-F]{4}$'
+          description: >-
+            Source EID in URMA colon format (8 groups of 4 hex digits, for example
+            be10:0123:4567:003f:89ab:cdef:0123:4567). Leave empty to let the server
+            obtain the local node EID automatically.
+          example: "be10:0123:4567:003f:89ab:cdef:0123:4567"
 
 
 
@@ -1029,9 +1035,9 @@ components:
       properties:
         tgt_eid:
           type: string
-          maxLength: 64 # Update when the actual UBS_SSU_MAX_EID_LENGTH is available.
-          description: Target EID (Endpoint Identifier).
-          example: "nqn.2014-08.org.nvmexpress:uuid:fedcba98-7654-3210-fedc-ba9876543210"
+          maxLength: 39 # UBS_SSU_MAX_EID_LENGTH(40) includes the trailing NUL character.
+          description: Target EID (Endpoint Identifier) in URMA colon format.
+          example: "be10:0123:4567:003f:89ab:cdef:0123:4567"
         tgt_nqn:
           type: string
           maxLength: 256 # Update when the actual UBS_SSU_MAX_NQN_LENGTH is available.

@@ -127,7 +127,7 @@ class FakeConnection:
 
 def make_ns(**overrides):
     data = {
-        "tgt_eid": "eid",
+        "tgt_eid": "be10:0123:4567:003f:89ab:cdef:0123:4567",
         "tgt_nqn": "nqn",
         "ns_uuid": "uuid",
         "namespace_id": 1,
