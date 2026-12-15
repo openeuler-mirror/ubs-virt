@@ -11,8 +11,7 @@
 ##########################################################################################################
 """Unit tests for :mod:`ub_device_manager.domain.ssu.ssu_client`.
 
-Only the released SSU client operations are covered: alloc, free, list and
-show.
+Covers alloc, free, list, show, attach and detach operations.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -23,15 +22,18 @@ from ub_device_manager.app.models import (
     SsuAllocSpaceReq,
     SsuAllocStrategy,
     SsuLbaFormat,
+    SsuSpaceReq,
 )
 from ub_device_manager.constants import GB_TO_B
 from ub_device_manager.domain.ssu.ssu_client import SsuClient
 from ub_device_manager.exceptions import SsuNotFound
 
+VALID_EID = "be10:0123:4567:003f:89ab:cdef:0123:4567"
+
 
 def make_ns_info(**overrides):
     data = {
-        "tgt_eid": "eid",
+        "tgt_eid": VALID_EID,
         "tgt_nqn": "nqn",
         "ns_uuid": "uuid",
         "namespace_id": 1,
@@ -112,3 +114,25 @@ class TestAllocAndList:
         await SsuClient().ssu_free("vol")
 
         mock_free.assert_called_once_with("vol")
+
+
+class TestAttachAndDetach:
+    @patch("ubse.ubs_engine_ssu.ubs_ssu_space_attach", return_value=["/dev/nvme0n1"])
+    @pytest.mark.parametrize("src_eid", ["", VALID_EID])
+    async def test_ssu_attach_forwards_src_eid(self, mock_attach, src_eid):
+        result = await SsuClient().ssu_space_attach(SsuSpaceReq(name="vol", nqn="nqn", src_eid=src_eid))
+
+        assert result == ["/dev/nvme0n1"]
+        request = mock_attach.call_args.args[0]
+        assert request.name == "vol"
+        assert request.nqn == "nqn"
+        assert request.src_eid == src_eid
+
+    @patch("ubse.ubs_engine_ssu.ubs_ssu_space_detach")
+    async def test_ssu_detach_forwards_src_eid(self, mock_detach):
+        await SsuClient().ssu_space_detach(SsuSpaceReq(name="vol", src_eid=VALID_EID))
+
+        request = mock_detach.call_args.args[0]
+        assert request.name == "vol"
+        assert request.nqn == ""
+        assert request.src_eid == VALID_EID
