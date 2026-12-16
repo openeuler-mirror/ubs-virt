@@ -40,7 +40,7 @@ RPM 安装后在 `/etc/ub_device_manager/ub_device_manager.toml` 的 `[h2n]` 中
 | [构建指导](./docs/zh/build.md) | 构建环境、依赖、RPM 构建方法和产物获取。 |
 | [安装部署指导](./docs/zh/install.md) | 依赖安装、访问权限配置、服务启动，以及升级和卸载。 |
 | [配置文件说明](./docs/zh/configuration.md) | 配置文件位置、默认配置、配置项含义和生效方法。 |
-| [普通虚拟机创建指导](./docs/zh/vm_basics.md) | 基础 XML、镜像、网络、普通虚拟机创建，以及大页和 NUMA 配置。 |
+| [普通虚拟机创建指导](./docs/zh/vm_basics.md) | 基础 XML 配置差异、镜像、网络、虚拟机创建，以及大页和 NUMA 配置。 |
 | [NPU 直通虚拟机 XML 配置指南](./docs/zh/npu_passthrough_xml.md) | UB 直通设备与 SMBIOS Type 131 的 XML 配置，以及手动创建、验证和清理步骤。 |
 | [CLI 使用指导](./docs/zh/cli_userguide.md) | `ubdmctl` 命令、参数和使用示例。 |
 | [HTTP API 使用指导](./docs/zh/http_userguide.md) | HTTP 接口的调用方式、参数和示例。 |

@@ -14,7 +14,7 @@
 
 ### 1.1 检查虚拟化环境
 
-宿主机需要安装配套的QEMU、libvirt、virsh和aarch64 UEFI固件。
+宿主机需要安装QEMU、libvirt、virsh和对应架构的UEFI固件。以下命令以 aarch64 为例。x86_64 宿主机请使用 `qemu-system-x86_64`、OVMF和 x86_64 系统镜像，并按实际安装路径调整命令。
 
 1. 在宿主机执行：
 
@@ -32,14 +32,14 @@
     export LIBVIRT_DEFAULT_URI=qemu:///system
     ```
 
-3. 检查示例使用的QEMU和固件路径：
+3. 检查QEMU路径和libvirt支持的固件：
 
     ```bash
     ls -l /usr/bin/qemu-system-aarch64
-    ls -l /usr/share/edk2/aarch64/QEMU_EFI-pflash.raw
+    virsh domcapabilities --virttype kvm
     ```
 
-4. 如果实际安装路径不同，应同步修改后文XML。
+4. 确认输出中 `<os>` 下的 `firmware` 选项包含 `efi`，并按实际路径设置XML中的 `<emulator>`。
 
 ### 1.2 准备系统镜像
 
@@ -140,11 +140,26 @@
 
 ### 2.2 XML示例
 
+> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+
+以下普通虚拟机XML以 aarch64（ARM64）为例。运行 `uname -m` 查看宿主机架构。若输出为 `x86_64`，请按右列调整示例。
+
+| 配置项 | aarch64（ARM64） | x86_64（64位 x86） |
+| --- | --- | --- |
+| `<os>` 下的 `<type>` | `<type arch='aarch64' machine='virt'>hvm</type>` | `<type arch='x86_64' machine='q35'>hvm</type>` |
+| `<features>` | 保留 `<acpi/>` 和 `<gic version='3'/>` | 保留 `<acpi/>`，删除 `<gic>` |
+| `<serial>` 下的 `<target>` | `<target type='system-serial' port='0'/>` | `<target type='isa-serial' port='0'/>` |
+| `<emulator>` 路径示例 | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
+| UEFI固件 | ARM64 UEFI | OVMF |
+
+两种配置均保留 `<os firmware='efi'>` 和 `<console>`。请安装对应架构的UEFI固件，使用同架构且支持UEFI启动的磁盘镜像，并将 `<emulator>` 和 `<disk>` 下的 `<source file='…'/>` 设为宿主机上的实际路径。x86_64 配置仅用于普通虚拟机，本文的NPU直通示例基于 aarch64。
+
 在宿主机创建 `/home/vm-base.xml`：
 
 ```xml
 <domain type='kvm'>
   <name>vm-base</name>
+  <seclabel type="none"></seclabel>
 
   <!-- 16 GiB 内存 -->
   <memory unit='GiB'>16</memory>
@@ -153,9 +168,8 @@
   <!-- 16 个 vCPU -->
   <vcpu placement='static'>16</vcpu>
 
-  <os>
+  <os firmware='efi'>
     <type arch='aarch64' machine='virt'>hvm</type>
-    <loader readonly='yes' type='pflash'>/usr/share/edk2/aarch64/QEMU_EFI-pflash.raw</loader>
     <boot dev='hd'/>
   </os>
 
@@ -187,9 +201,7 @@
     </interface>
 
     <serial type='pty'>
-      <target type='system-serial' port='0'>
-        <model name='pl011'/>
-      </target>
+      <target type='system-serial' port='0'/>
     </serial>
 
     <console type='pty'>
@@ -207,7 +219,7 @@
 | `<memory>`、`<currentMemory>` | 本例均设置为16 GiB。 |
 | `<vcpu>` | 虚拟机的vCPU数量。 |
 | `host-passthrough` | 向虚拟机暴露宿主机CPU特性。 |
-| `<loader>` | 宿主机上的UEFI固件路径。 |
+| `<os firmware='efi'>` | 由libvirt自动选择与架构和机型匹配的UEFI固件。 |
 | `<disk>` | 虚拟机磁盘，本例使用独立的qcow2文件。 |
 | `<interface>` | 普通virtio虚拟网卡，接入 `default` 网络，不涉及智能网卡直通。 |
 | `<console>` | 用于通过 `virsh console` 连接串口控制台。 |
@@ -385,7 +397,16 @@ cat /sys/kernel/mm/hugepages/hugepages-2048kB/free_hugepages
       mount -t hugetlbfs -o pagesize=2M none /dev/hugepages-2M
       ```
 
-3. 确保libvirt/QEMU能发现并访问对应挂载点。挂载完成后仍提示找不到大页挂载时，应检查配套libvirt的大页目录配置。
+3. 完成1 GiB大页分配和挂载后，在宿主机上重启`libvirtd`服务，使其识别新增的挂载点。
+
+    ```bash
+    systemctl restart libvirtd
+    systemctl is-active libvirtd
+    ```
+
+    确认服务状态为`active`后，再创建使用1 GiB大页的虚拟机。
+
+4. 如果创建虚拟机时仍提示找不到大页挂载点，请检查libvirt的大页目录配置，并确保libvirt和QEMU均可访问对应挂载点。
 
 ### 4.2 配置双NUMA
 

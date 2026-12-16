@@ -8,6 +8,10 @@
 
 ## 1. 准备基础XML
 
+> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+
+本文的安装和直通环境以 aarch64 为例。普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
+
 参照[普通虚拟机创建指导](./vm_basics.md)准备已验证可用的基础XML、独立磁盘、网络和大页资源，保存至 `/home/vm-npu-manual.xml`，将虚拟机名称设为 `vm-npu-manual`。
 
 > [!NOTE] 说明
@@ -185,13 +189,14 @@ OEM-specific Type
 
 ```xml
 <domain type='kvm'>
+  <seclabel type="none"></seclabel>
   <sysinfo type='smbios'>
     <type131>
       <entry flag='0' pod_id='1' slot_id='2' mesh_type='0'
              super_pod_id='0' served_index='3' type_name='UB INFO'/>
     </type131>
   </sysinfo>
-  <os>
+  <os firmware='efi'>
     <smbios mode='sysinfo'/>
   </os>
 </domain>

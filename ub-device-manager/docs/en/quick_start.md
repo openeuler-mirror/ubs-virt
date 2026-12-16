@@ -117,7 +117,7 @@ cd ubs-virt/ub-device-manager
 1. Install the virtualization components and UEFI firmware:
 
     ```bash
-    dnf install -y 'libvirt*' 'qemu*' edk2-aarch64
+    dnf install -y 'libvirt*' 'qemu*' edk2-aarch64 python3-libvirt
     ```
 
 2. Edit the libvirt configuration file:
@@ -334,6 +334,8 @@ The initial login account, password, or SSH key configuration method of the imag
 
 ### 4.3 Preparing the Base XML
 
+> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+
 The base XML configuration of this example is as follows:
 
 | Configuration Item | Value |
@@ -351,7 +353,19 @@ Create and edit the VM XML file:
 vi /home/vm-npu.xml
 ```
 
-Write the following content and save the file:
+The regular VM example uses aarch64 (ARM64). Run `uname -m` on the host. If it returns `x86_64`, adapt the XML using the right column.
+
+| Setting | aarch64 (ARM64) | x86_64 (64-bit x86) |
+| --- | --- | --- |
+| `<type>` under `<os>` | `<type arch='aarch64' machine='virt'>hvm</type>` | `<type arch='x86_64' machine='q35'>hvm</type>` |
+| `<features>` | Keep `<acpi/>` and `<gic version='3'/>` | Keep `<acpi/>` and remove `<gic>` |
+| `<target>` under `<serial>` | `<target type='system-serial' port='0'/>` | `<target type='isa-serial' port='0'/>` |
+| `<emulator>` example path | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
+| UEFI firmware | ARM64 UEFI | OVMF |
+
+Keep `<os firmware='efi'>` and `<console>` on both architectures. Install matching UEFI firmware and use a UEFI-bootable disk image for the host architecture. Set `<emulator>` and the disk's `<source file='…'/>` to the actual paths on the host. The x86_64 settings cover regular VMs only. The NPU passthrough examples use aarch64.
+
+Adapt the following XML and save the file:
 
 ```xml
 <domain type='kvm'>
@@ -367,7 +381,7 @@ Write the following content and save the file:
 
   <vcpu placement='static'>16</vcpu>
 
-  <os>
+  <os firmware='efi'>
     <type arch='aarch64' machine='virt'>hvm</type>
     <boot dev='hd'/>
   </os>
@@ -402,8 +416,6 @@ Write the following content and save the file:
     <console type='pty'>
       <target type='serial' port='0'/>
     </console>
-
-    <graphics type='vnc' port='-1' autoport='yes'/>
   </devices>
 </domain>
 ```

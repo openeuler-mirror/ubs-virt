@@ -14,7 +14,7 @@ The commands in this document are executed as the root user by default.
 
 ### 1.1 Checking the Virtualization Environment
 
-The host must have the associated QEMU, libvirt, virsh, and aarch64 UEFI firmware installed.
+Install QEMU, libvirt, virsh, and UEFI firmware for the host architecture. The commands below use aarch64. On x86_64, use `qemu-system-x86_64`, OVMF, and an x86_64 disk image. Adjust paths to match your installation.
 
 1. Run the following commands on the host:
 
@@ -32,14 +32,14 @@ The host must have the associated QEMU, libvirt, virsh, and aarch64 UEFI firmwar
     export LIBVIRT_DEFAULT_URI=qemu:///system
     ```
 
-3. Check the QEMU and firmware paths used in the examples:
+3. Check the QEMU path and firmware options reported by libvirt:
 
     ```bash
     ls -l /usr/bin/qemu-system-aarch64
-    ls -l /usr/share/edk2/aarch64/QEMU_EFI-pflash.raw
+    virsh domcapabilities --virttype kvm
     ```
 
-4. If the actual installation paths differ, you must modify the subsequent XML accordingly.
+4. Check that the `firmware` options under `<os>` include `efi`. Set `<emulator>` to the installed QEMU path.
 
 ### 1.2 Preparing the System Image
 
@@ -140,11 +140,26 @@ First create a VM with 16 vCPUs and 16 GiB of regular memory. After confirming t
 
 ### 2.2 XML Example
 
+> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+
+The regular VM example uses aarch64 (ARM64). Run `uname -m` on the host. If it returns `x86_64`, adapt the XML using the right column.
+
+| Setting | aarch64 (ARM64) | x86_64 (64-bit x86) |
+| --- | --- | --- |
+| `<type>` under `<os>` | `<type arch='aarch64' machine='virt'>hvm</type>` | `<type arch='x86_64' machine='q35'>hvm</type>` |
+| `<features>` | Keep `<acpi/>` and `<gic version='3'/>` | Keep `<acpi/>` and remove `<gic>` |
+| `<target>` under `<serial>` | `<target type='system-serial' port='0'/>` | `<target type='isa-serial' port='0'/>` |
+| `<emulator>` example path | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
+| UEFI firmware | ARM64 UEFI | OVMF |
+
+Keep `<os firmware='efi'>` and `<console>` on both architectures. Install matching UEFI firmware and use a UEFI-bootable disk image for the host architecture. Set `<emulator>` and the disk's `<source file='…'/>` to the actual paths on the host. The x86_64 settings cover regular VMs only. The NPU passthrough examples use aarch64.
+
 Create `/home/vm-base.xml` on the host:
 
 ```xml
 <domain type='kvm'>
   <name>vm-base</name>
+  <seclabel type="none"></seclabel>
 
   <!-- 16 GiB memory -->
   <memory unit='GiB'>16</memory>
@@ -153,9 +168,8 @@ Create `/home/vm-base.xml` on the host:
   <!-- 16 vCPUs -->
   <vcpu placement='static'>16</vcpu>
 
-  <os>
+  <os firmware='efi'>
     <type arch='aarch64' machine='virt'>hvm</type>
-    <loader readonly='yes' type='pflash'>/usr/share/edk2/aarch64/QEMU_EFI-pflash.raw</loader>
     <boot dev='hd'/>
   </os>
 
@@ -187,9 +201,7 @@ Create `/home/vm-base.xml` on the host:
     </interface>
 
     <serial type='pty'>
-      <target type='system-serial' port='0'>
-        <model name='pl011'/>
-      </target>
+      <target type='system-serial' port='0'/>
     </serial>
 
     <console type='pty'>
@@ -207,7 +219,7 @@ The main configuration items are described as follows:
 | `<memory>` and `<currentMemory>` | Both are set to 16 GiB in this example. |
 | `<vcpu>` | The number of vCPUs of the VM. |
 | `host-passthrough` | Exposes host CPU features to the VM. |
-| `<loader>` | The UEFI firmware path on the host. |
+| `<os firmware='efi'>` | libvirt selects UEFI firmware for the architecture and machine type. |
 | `<disk>` | The VM disk. This example uses a separate qcow2 file. |
 | `<interface>` | A regular virtio virtual NIC connected to the `default` network. It does not involve smart NIC passthrough. |
 | `<console>` | Used to connect to the serial console through `virsh console`. |

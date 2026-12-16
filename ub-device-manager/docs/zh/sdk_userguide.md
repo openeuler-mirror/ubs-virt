@@ -117,7 +117,7 @@ bind_npu_device(
 | `need_nic` | 否 | 是否同时申请配套Hi1825网卡VFE，默认 `False`。为 `True` 时才允许传入 `mac_list`、`svlan`。 |
 | `client` | 否 | 客户端对象；省略时使用默认客户端。 |
 | `mac_list` | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空列表，数量必须等于NPU数量，地址不能重复。 |
-| `svlan` | 否 | 写入每张配套网卡VFE的SVLAN，范围 1 ～ 4094，默认 `None`（服务端按 1 处理）。 |
+| `svlan` | 否 | 写入每张配套网卡VFE的 S-VLAN ID，范围 1 ～ 4094，默认 `None`（服务端按 1 处理）。 |
 
 > [!NOTE] 说明
 > 
@@ -204,6 +204,10 @@ unbind_npu_device(
 
 ### 5.1 创建虚拟机
 
+> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+
+普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
+
 #### 接口
 
 ```python
@@ -233,7 +237,7 @@ create_vm(
 | `xml_path` | 与 `xml_text` 二选一 | 服务端可读取的基础XML文件路径。 |
 | `need_nic` | 否 | 是否同时申请配套Hi1825网卡VFE。为 `True` 时才允许传入 `mac_list`、`svlan`。 |
 | `mac_list` | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空列表，数量必须等于NPU数量，地址不能重复。 |
-| `svlan` | 否 | 写入每张配套网卡VFE的SVLAN，范围 1 ～ 4094，默认 `None`（服务端按 1 处理）。 |
+| `svlan` | 否 | 写入每张配套网卡VFE的 S-VLAN ID，范围 1 ～ 4094，默认 `None`（服务端按 1 处理）。 |
 | `npu_ids` | 否 | NPU设备ID字符串列表。 |
 | `npu_count` | 否 | 自动选择的NPU数量，支持 1、2、4、8。 |
 | `client` | 否 | 客户端对象。 |
@@ -451,4 +455,4 @@ print(result)
 | 545 | 设备选择失败，例如没有空闲的配套NIC VFE，或无法确定NPU与NIC PFE、VFE的对应关系。 |
 | 546 | 绑定设备前，服务端无法判断是否需要检查H2N链路。 |
 | 547 | 创建虚拟机时，配置NIC VFE前的H2N链路检查失败，例如链路未在规定时间内达到稳定健康状态。单独绑定NPU时不执行此检查。 |
-| 549 | 配置NIC VFE失败，例如写入MAC地址或设置SVLAN失败。 |
+| 549 | 配置NIC VFE失败，例如写入MAC地址或设置 S-VLAN ID 失败。 |

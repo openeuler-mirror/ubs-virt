@@ -190,6 +190,10 @@ dmidecode-3.5-4.oe2403sp4.aarch64
     systemctl restart libvirtd
     ```
 
+    > **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+
+    The installation and passthrough examples use aarch64. Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
+
 7. Verify basic functionality by running the following `virsh` command:
 
     ```bash
@@ -208,7 +212,7 @@ To install UBS Engine and related dependencies, run the following commands:
 
 ```bash
 export ENABLE_AI=true
-env ENABLE_AI=true dnf install -y ubs-engine
+dnf install -y ubs-engine
 dnf install -y ubs-engine-client-libs python3-ubs-engine ipmitool
 ```
 
