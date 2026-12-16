@@ -196,6 +196,10 @@ The unbinding scope is determined by the bus instance, not by a single NPU ID. B
 
 ### 5.1 Creating a VM
 
+> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+
+Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
+
 #### API
 
 ```python
@@ -436,4 +440,4 @@ When you request a paired NIC (`need_nic=True`), the SDK raises `httpx.HTTPStatu
 | 545 | Device selection failed. For example, no paired NIC VFE is available or the NPU cannot be mapped to a unique NIC PFE and VFE. |
 | 546 | Before binding devices, the server could not determine whether an H2N link check was required. |
 | 547 | During VM creation, the H2N link check failed before NIC VFE configuration. For example, the links did not remain healthy for the required duration before the timeout. Standalone NPU binding skips this check. |
-| 549 | NIC VFE configuration failed, for example, when setting the MAC address or SVLAN. |
+| 549 | NIC VFE configuration failed, for example, when setting the MAC address or S-VLAN ID. |

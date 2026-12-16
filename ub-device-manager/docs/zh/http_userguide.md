@@ -91,7 +91,7 @@ POST /npu/bind
 | `count` | integer | 与 `ids` 二选一 | 自动选择的空闲NPU数量，支持1、2、4、8。 |
 | `need_nic` | boolean | 否 | 是否同时申请配套Hi1825网卡VFE，默认false。为true时才允许传入 `mac_list`、`svlan`。 |
 | `mac_list` | array[string] | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空数组，数量必须等于NPU数量，地址不能重复。 |
-| `svlan` | integer | 否 | 写入每张配套网卡VFE的SVLAN，范围 1 ～ 4094，默认1。开启 `need_nic` 时生效。 |
+| `svlan` | integer | 否 | 写入每张配套网卡VFE的 S-VLAN ID，范围 1 ～ 4094，默认1。开启 `need_nic` 时生效。 |
 
 指定 ID 时，数量也只能为 1、2、4 或 8 个。
 
@@ -196,6 +196,10 @@ curl --noproxy '*' \
 
 ## 6. 创建虚拟机
 
+> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+
+普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
+
 ### 接口
 
 ```text
@@ -215,7 +219,7 @@ POST /vm/create
 | `npu_count` | integer | 否 | 自动选择的NPU数量，支持1、2、4、8。 |
 | `need_nic` | boolean | 否 | 是否同时申请配套智能网卡VFE，默认false。 |
 | `mac_list` | array[string] | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应：第1个地址写给第1张NPU的VFE，第2个写给第2张，依此类推。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空数组，数量必须等于NPU数量，地址不能重复。 |
-| `svlan` | integer | 否 | 写入每张配套网卡VFE的SVLAN，范围 1 ～ 4094，默认1。开启 `need_nic` 时生效。 |
+| `svlan` | integer | 否 | 写入每张配套网卡VFE的 S-VLAN ID，范围 1 ～ 4094，默认1。开启 `need_nic` 时生效。 |
 | `affinity_policy` | string或null | 否 | 内存与NPU的亲和策略：`required`、`socket`、`preferred`。省略或传null时保持原有设备选择行为。 |
 
 参数要求：
@@ -469,7 +473,7 @@ curl --noproxy '*' \
 | 546 | 绑定设备前，服务端无法判断是否需要检查H2N链路。 |
 | 547 | 创建虚拟机时，配置NIC VFE前的H2N链路检查失败，例如链路未在规定时间内达到稳定健康状态。单独绑定NPU时不执行此检查。 |
 | 548 | 指定bus instance下未找到可解绑设备。 |
-| 549 | 配置NIC VFE失败，例如写入MAC地址或设置SVLAN失败。 |
+| 549 | 配置NIC VFE失败，例如写入MAC地址或设置 S-VLAN ID 失败。 |
 
 > [!NOTE] 说明
 > 其中部分状态码为本项目自定义状态码。

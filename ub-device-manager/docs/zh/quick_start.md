@@ -117,7 +117,7 @@ cd ubs-virt/ub-device-manager
 1. 安装虚拟化组件及UEFI固件：
 
     ```bash
-    dnf install -y 'libvirt*' 'qemu*' edk2-aarch64
+    dnf install -y 'libvirt*' 'qemu*' edk2-aarch64 python3-libvirt
     ```
 
 2. 编辑libvirt配置文件：
@@ -334,6 +334,8 @@ OEM-specific Type
 
 ### 4.3 准备基础XML
 
+> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+
 本例的基础XML配置如下：
 
 | 配置项 | 值 |
@@ -351,7 +353,19 @@ OEM-specific Type
 vi /home/vm-npu.xml
 ```
 
-写入以下内容并保存：
+以下普通虚拟机XML以 aarch64（ARM64）为例。运行 `uname -m` 查看宿主机架构。若输出为 `x86_64`，请按右列调整示例。
+
+| 配置项 | aarch64（ARM64） | x86_64（64位 x86） |
+| --- | --- | --- |
+| `<os>` 下的 `<type>` | `<type arch='aarch64' machine='virt'>hvm</type>` | `<type arch='x86_64' machine='q35'>hvm</type>` |
+| `<features>` | 保留 `<acpi/>` 和 `<gic version='3'/>` | 保留 `<acpi/>`，删除 `<gic>` |
+| `<serial>` 下的 `<target>` | `<target type='system-serial' port='0'/>` | `<target type='isa-serial' port='0'/>` |
+| `<emulator>` 路径示例 | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
+| UEFI固件 | ARM64 UEFI | OVMF |
+
+两种配置均保留 `<os firmware='efi'>` 和 `<console>`。请安装对应架构的UEFI固件，使用同架构且支持UEFI启动的磁盘镜像，并将 `<emulator>` 和 `<disk>` 下的 `<source file='…'/>` 设为宿主机上的实际路径。x86_64 配置仅用于普通虚拟机，本文的NPU直通示例基于 aarch64。
+
+按宿主机架构调整以下内容并保存：
 
 ```xml
 <domain type='kvm'>
@@ -367,7 +381,7 @@ vi /home/vm-npu.xml
 
   <vcpu placement='static'>16</vcpu>
 
-  <os>
+  <os firmware='efi'>
     <type arch='aarch64' machine='virt'>hvm</type>
     <boot dev='hd'/>
   </os>
@@ -402,8 +416,6 @@ vi /home/vm-npu.xml
     <console type='pty'>
       <target type='serial' port='0'/>
     </console>
-
-    <graphics type='vnc' port='-1' autoport='yes'/>
   </devices>
 </domain>
 ```
@@ -462,7 +474,7 @@ ubdmctl npu list
 --need_nic true
 ```
 
-省略 `--mac_list` 时，服务端会为每张配套 VFE 随机生成 MAC 地址（显式传空数组会被拒绝，返回 422）；`--svlan` 省略时默认 1，也可显式指定 MAC 与 SVLAN：
+省略 `--mac_list` 时，服务端会为每张配套 VFE 随机生成 MAC 地址（显式传空数组会被拒绝，返回 422）；`--svlan` 省略时默认 1，也可显式指定 MAC 与 S-VLAN ID：
 
 ```text
 --need_nic true --mac_list 02:00:00:00:00:01,02:00:00:00:00:02 --svlan 1

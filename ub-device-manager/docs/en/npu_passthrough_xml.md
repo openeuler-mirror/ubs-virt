@@ -8,6 +8,10 @@ Users who use `ubdmctl vm create` to automatically create VMs can directly refer
 
 ## 1. Preparing the Base XML
 
+> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+
+The installation and passthrough examples use aarch64. Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
+
 Refer to [Reference Guide for Creating a Regular VM Using libvirt](./vm_basics.md) to prepare a verified base XML, a separate disk, networking, and hugepage resources, save the XML to `/home/vm-npu-manual.xml`, and set the VM name to `vm-npu-manual`.
 
 > [!NOTE]
@@ -185,13 +189,14 @@ Based on the preceding output, add the following SMBIOS information inside `<dom
 
 ```xml
 <domain type='kvm'>
+  <seclabel type="none"></seclabel>
   <sysinfo type='smbios'>
     <type131>
       <entry flag='0' pod_id='1' slot_id='2' mesh_type='0'
              super_pod_id='0' served_index='3' type_name='UB INFO'/>
     </type131>
   </sysinfo>
-  <os>
+  <os firmware='efi'>
     <smbios mode='sysinfo'/>
   </os>
 </domain>

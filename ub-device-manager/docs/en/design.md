@@ -203,6 +203,10 @@ These fields are combined into `BindNpuDeviceResult` for XML construction and ex
 
 ## 5. How Binding Results Are Converted into XML
 
+> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+
+Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
+
 `VmXmlBuilder` uses the user's base XML, `BindNpuDeviceResult`, and the host `SmbiosType131` to generate the final domain XML. The user's existing regular VM configuration is retained as the base, and the component adds UB passthrough and server type information.
 
 ### 5.1 Conversion Rules

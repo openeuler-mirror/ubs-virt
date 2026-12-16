@@ -190,6 +190,10 @@ dmidecode-3.5-4.oe2403sp4.aarch64
     systemctl restart libvirtd
     ```
 
+    > **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+
+    本文的安装和直通环境以 aarch64 为例。普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
+
 7. 验证基本功能，执行以下virsh命令：
 
     ```bash
@@ -208,7 +212,7 @@ dmidecode-3.5-4.oe2403sp4.aarch64
 
 ```bash
 export ENABLE_AI=true
-env ENABLE_AI=true dnf install -y ubs-engine
+dnf install -y ubs-engine
 dnf install -y ubs-engine-client-libs python3-ubs-engine ipmitool
 ```
 

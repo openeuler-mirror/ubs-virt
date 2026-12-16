@@ -237,6 +237,10 @@ Parameter requirements:
 
 #### Base XML Requirements
 
+> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+
+Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
+
 You must prepare configurations such as CPU, memory, NUMA, disks, firmware, and regular networking.
 
 The input XML must not already contain a UB controller, a UB hostdev, or a `ubmem_vmmu` parameter; the component adds these automatically.
@@ -467,4 +471,4 @@ When a command fails, the error code and error message returned by the server ar
 | 546 | Before binding devices, the server could not determine whether an H2N link check was required. |
 | 547 | During VM creation, the H2N link check failed before NIC VFE configuration. For example, the links did not remain healthy for the required duration before the timeout. Standalone NPU binding skips this check. |
 | 548 | No unbindable devices were found under the specified bus instance. |
-| 549 | NIC VFE configuration failed, for example, when setting the MAC address or SVLAN. |
+| 549 | NIC VFE configuration failed, for example, when setting the MAC address or S-VLAN ID. |

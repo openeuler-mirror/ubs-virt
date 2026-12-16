@@ -249,6 +249,10 @@ ubdmctl vm create \
 
 #### 基础XML要求
 
+> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+
+普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
+
 用户需要准备CPU、内存、NUMA、磁盘、固件和普通网络等配置。
 
 输入XML不应包含已有的UB controller、UB hostdev或 `ubmem_vmmu` 参数，这些内容由组件自动补充。
@@ -480,4 +484,4 @@ ubdmctl vm create \
 | 546 | 绑定设备前，服务端无法判断是否需要检查H2N链路。 |
 | 547 | 创建虚拟机时，配置NIC VFE前的H2N链路检查失败，例如链路未在规定时间内达到稳定健康状态。单独绑定NPU时不执行此检查。 |
 | 548 | 指定bus instance下未找到可解绑设备。 |
-| 549 | 配置NIC VFE失败，例如写入MAC地址或设置SVLAN失败。 |
+| 549 | 配置NIC VFE失败，例如写入MAC地址或设置 S-VLAN ID 失败。 |
