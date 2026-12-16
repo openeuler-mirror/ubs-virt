@@ -7,16 +7,18 @@ from contextlib import asynccontextmanager
 from typing import Dict
 
 from http import HTTPStatus
+import logging
 
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.exceptions import RequestValidationError
-from loguru import logger
 from starlette.responses import JSONResponse
 
 from ub_device_manager.app.vm_app import app as vm_app
 from ub_device_manager.app.npu_app import app as npu_app
 from ub_device_manager.app.ssu_app import app as ssu_app
 from ub_device_manager.common.logger import REQUEST_ID_VAR
+
+logger = logging.getLogger(__name__)
 
 _TITLE = "Ub device manager"
 _VERSION = "1.0.0"
@@ -25,7 +27,7 @@ _DESCRIPTION = ""
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Global service initialization completed; Loguru is configured.")
+    logger.info("Global service initialization completed; logging is configured.")
     yield
     logger.info("Service is shutting down gracefully.")
 
@@ -103,6 +105,7 @@ def create_app() -> FastAPI:
     @new_app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
         req_id = str(uuid.uuid4())
+        request.state.request_id = req_id
         token = REQUEST_ID_VAR.set(req_id)
         try:
             logger.info(f"Start handle request: {request.method} {request.url.path}")
@@ -147,7 +150,12 @@ def create_app() -> FastAPI:
     @new_app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
         error_msg = f"Exception: {request.method} {request.url.path}, error: {exc}"
-        logger.error(error_msg)
+        req_id = getattr(request.state, "request_id", "")
+        token = REQUEST_ID_VAR.set(req_id)
+        try:
+            logger.error(error_msg)
+        finally:
+            REQUEST_ID_VAR.reset(token)
 
         return JSONResponse(
             content=error_msg,

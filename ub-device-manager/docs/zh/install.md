@@ -73,17 +73,17 @@ dmidecode-3.5-4.oe2403sp4.aarch64
 
 #### 2.1.4 检查Python依赖
 
-1. 执行以下命令，检查ub-device-manager的Python依赖是否安装：
+1. 执行以下命令，检查ub-device-manager的Python运行时依赖是否安装：
 
     ```bash
     python3.11 -c \
-    "import fastapi, uvicorn, pydantic, loguru, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
+    "import fastapi, uvicorn, pydantic, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
     ```
 
 2. 回显中打印'Python dependencies available'，则说明Python依赖已安装。
 
 > [!NOTE] 说明
-> 如果2.1.1至2.1.4的检查均通过，可跳过软件包安装。仍需执行2.1.5，并按[安装虚拟化组件](#222-安装虚拟化组件)的步骤2至8核对libvirtd和QEMU配置。
+> 如果2.1.1至2.1.4的检查均通过且已安装ub-device-manager，可跳过软件包安装；否则仍需执行第3章安装ub-device-manager。仍需执行2.1.5，并按[安装虚拟化组件](#222-安装虚拟化组件)的步骤2至8核对libvirtd和QEMU配置。
 
 #### 2.1.5 加载并检查UB直通内核模块
 
@@ -257,31 +257,35 @@ UBS Engine的访问授权在安装ub-device-manager RPM、创建服务账户后�
     > - 回显示例中，Header and Data内容中，第5个字节为00。
     > - smbios中的Header and Data，第5个字节为Flag字段，表示BMC获取情况，00表示获取成功，FF表示获取失败，需保证BMC获取成功，否则会影响后续NPU直通虚拟机流程。
 
-#### 2.2.5 安装Python依赖
+#### 2.2.5 安装Python依赖（可选）
 
-1. 执行以下命令，下载ub-device-manager运行所需要的Python依赖：
+ub-device-manager RPM已通过`Requires`声明Python运行时依赖。使用`dnf install`或`yum install`安装RPM时，包管理器会自动安装所需依赖，不需要手动执行pip。
 
-    ```bash
-    python3.11 -m pip install -i https://pypi.org/simple \
-      'fastapi>=0.115,<1' \
-      'uvicorn>=0.30,<1' \
-      'pydantic>=2.7,<3' \
-      'loguru>=0.7,<1' \
-      'httpx>=0.27,<1' \
-      'typer>=0.12,<1' \
-      'rich>=13,<15' \
-      'PyYAML>=6,<7' \
-      'defusedxml>=0.7,<1'
-    ```
+如果使用`rpm -ivh`安装，需先确保以下前置依赖已安装；否则会因缺少依赖而安装失败：
 
-2. 安装完成后，执行以下命令验证依赖是否安装成功：
+```bash
+dnf install -y \
+  python3 \
+  python3-fastapi \
+  python3-uvicorn \
+  python3-pydantic \
+  python3-httpx \
+  python3-typer \
+  python3-rich \
+  python3-pyyaml \
+  python3-defusedxml \
+  sudo \
+  dmidecode
+```
 
-    ```bash
-    python3.11 -c \
-    "import fastapi, uvicorn, pydantic, loguru, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
-    ```
+执行以下命令验证Python依赖：
 
-3. 若回显有'Python dependencies available'，说明Python依赖安装完成。
+```bash
+python3.11 -c \
+"import fastapi, uvicorn, pydantic, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
+```
+
+回显中包含'Python dependencies available'即表示依赖已安装。
 
 ## 3. 安装软件包
 
@@ -293,11 +297,28 @@ UBS Engine的访问授权在安装ub-device-manager RPM、创建服务账户后�
     ls -lh ub-device-manager-*.aarch64.rpm
     ```
 
-2. 确保匹配到的文件为本次需要安装的目标版本，然后执行该操作：
+2. 确保匹配到的文件为本次需要安装的目标版本，然后选择以下任一方式安装：
+
+    方式一（推荐）：使用dnf/yum安装，自动解析并安装`Requires`中声明的依赖：
+
+    ```bash
+    dnf install -y ./ub-device-manager-*.aarch64.rpm
+    ```
+
+    也可以使用：
+
+    ```bash
+    yum install -y ./ub-device-manager-*.aarch64.rpm
+    ```
+
+    方式二：如果已按2.2.5节确认所有前置依赖均已安装，可使用rpm安装：
 
     ```bash
     rpm -ivh ub-device-manager-*.aarch64.rpm
     ```
+
+    > [!NOTE] 说明
+    > `rpm -ivh`不会自动安装依赖。如果`Requires`中声明的`python3`、`sudo`、`dmidecode`或Python依赖包缺失，安装将失败；需先按照2.2.5节安装前置依赖，或改用上面的dnf/yum方式。
 
 3. 检查安装结果：
 
@@ -305,7 +326,14 @@ UBS Engine的访问授权在安装ub-device-manager RPM、创建服务账户后�
     rpm -q ub-device-manager
     ```
 
-4. 安装过程会完成以下操作：
+4. 确认Python运行时依赖均可用：
+
+    ```bash
+    python3.11 -c \
+    "import fastapi, uvicorn, pydantic, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
+    ```
+
+5. 安装过程会完成以下操作：
 
    - 创建服务账户和用户组 `ub-device-manager`。
    - 安装服务端、CLI和Python SDK。
@@ -418,6 +446,12 @@ rpm -e ub-device-manager
 ### 5.2 安装新版本
 
 进入新版本RPM软件包所在目录，确认目录下匹配到的文件为目标版本，然后执行：
+
+```bash
+dnf install -y ./ub-device-manager-*.aarch64.rpm
+```
+
+如果已确保新版本所需的前置依赖均已安装，也可以使用：
 
 ```bash
 rpm -ivh ub-device-manager-*.aarch64.rpm

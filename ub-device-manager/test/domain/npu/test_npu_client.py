@@ -275,9 +275,9 @@ class TestConfigureNics:
 
         assert events == ["log", "rollback"]
         log_args = mock_log.call_args.args
-        assert "step={}" in log_args[0]
+        assert "step=%s" in log_args[0]
         assert log_args[1:5] == ("set MAC", "pfe-guid", "eth0", "7")
-        assert "exit_code={}" in log_args[0]
+        assert "exit_code=%s" in log_args[0]
         assert log_args[-3] == 2
         assert log_args[-2:] == ("command output", "invalid MAC")
 

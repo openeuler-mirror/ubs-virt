@@ -10,9 +10,9 @@
 # See the Mulan PSL v2 for more details.
 ##########################################################################################################
 from typing import List, Optional
+import logging
 
 from fastapi import FastAPI
-from loguru import logger
 
 from ub_device_manager.app.models import (
     BindSsuVfeReq,
@@ -63,6 +63,8 @@ from ub_device_manager.domain.ssu.ssu_tasks import (
     UnbindSsuVfeTask,
 )
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI()
 
 
@@ -71,7 +73,7 @@ async def ssu_alloc(body: SsuAllocSpaceReq) -> SsuInfo:
     """
     Allocate SSU storage space.
     """
-    logger.info("Start ssu alloc request, name: {}", body.name)
+    logger.info("Start ssu alloc request, name: %s", body.name)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_ALLOC_REQUEST_CONTEXT_KEY: body})
@@ -98,7 +100,7 @@ async def show_ssu_alloc_info(name: str) -> SsuInfo:
     """
     Get allocated storage space information by name.
     """
-    logger.info("Start show ssu alloc info request, name: {}.", name)
+    logger.info("Start show ssu alloc info request, name: %s.", name)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_SHOW_REQUEST_CONTEXT_KEY: name})
@@ -112,7 +114,7 @@ async def free_ssu(name: str) -> Message:
     """
     Free SSU storage space.
     """
-    logger.info("Start free ssu request, name: {}", name)
+    logger.info("Start free ssu request, name: %s", name)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_FREE_REQUEST_CONTEXT_KEY: name})
@@ -129,7 +131,7 @@ async def get_ns_connnect_info(
     """
     Query NVMe connection information for a storage space on a specified VFE.
     """
-    logger.info("Start get ns connect info request, name: {}, vfe_guid: {}", name, vfe_guid)
+    logger.info("Start get ns connect info request, name: %s, vfe_guid: %s", name, vfe_guid)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_NS_CONNECT_INFO_REQUEST_CONTEXT_KEY: (name, vfe_guid)})
@@ -143,7 +145,7 @@ async def show_ssu_ns_status(name: str) -> List[SsuNsStatus]:
     """
     Get namespace information for a storage space.
     """
-    logger.info("Start show ssu ns status request, name: {}", name)
+    logger.info("Start show ssu ns status request, name: %s", name)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_NS_STATUS_REQUEST_CONTEXT_KEY: name})
@@ -157,7 +159,7 @@ async def bind_ssu_vfe_bus(body: BindSsuVfeReq) -> Message:
     """
     Bind a specified VFE to a bus.
     """
-    logger.info("Start bind ssu vfe bus request, vfe_guid: {}", body.vfe_guid)
+    logger.info("Start bind ssu vfe bus request, vfe_guid: %s", body.vfe_guid)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_VFE_BIND_REQUEST_CONTEXT_KEY: body})
@@ -185,7 +187,7 @@ async def unbind_ssu_vfe(body: UnbindSsuVfeReq) -> Message:
     """
     Unbind a specified VFE from a bus GUID.
     """
-    logger.info("Start unbind ssu vfe request, vfe_guid: {}", body.vfe_guid)
+    logger.info("Start unbind ssu vfe request, vfe_guid: %s", body.vfe_guid)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_VFE_UNBIND_REQUEST_CONTEXT_KEY: body})
@@ -200,7 +202,7 @@ async def add_ssu_perm(body: SsuPermReq) -> Message:
     """
     Add SSU access permission.
     """
-    logger.info("Start add ssu perm request, name: {}", body.name)
+    logger.info("Start add ssu perm request, name: %s", body.name)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_PERM_REQUEST_CONTEXT_KEY: body})
@@ -215,7 +217,7 @@ async def remove_ssu_perm(body: SsuPermReq) -> Message:
     """
     Remove SSU access permission.
     """
-    logger.info("Start remove ssu perm request, name: {}", body.name)
+    logger.info("Start remove ssu perm request, name: %s", body.name)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_PERM_REQUEST_CONTEXT_KEY: body})
@@ -230,7 +232,7 @@ async def ssu_attach(body: SsuSpaceReq) -> SsuAttachResult:
     """
     Attach an allocated storage space.
     """
-    logger.info("Start ssu attach request, name: {}", body.name)
+    logger.info("Start ssu attach request, name: %s", body.name)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_SPACE_ATTACH_REQUEST_CONTEXT_KEY: body})
@@ -245,7 +247,7 @@ async def ssu_detach(body: SsuSpaceReq) -> Message:
     """
     Detach an allocated storage space.
     """
-    logger.info("Start ssu detach request, name: {}", body.name)
+    logger.info("Start ssu detach request, name: %s", body.name)
     chain = (
         AsyncTaskChain()
         .with_context({SSU_SPACE_DETACH_REQUEST_CONTEXT_KEY: body})

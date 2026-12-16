@@ -13,8 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-
-from loguru import logger
+import logging
 
 from ub_device_manager.app.models import (
     BindNpuDeviceRequest,
@@ -54,6 +53,8 @@ from ub_device_manager.domain.npu.npu_client import (
 from ub_device_manager.domain.npu.h2n import is_h2n_required
 from ub_device_manager.domain.npu.device_selector import UbDeviceSelector, UbDeviceType
 from ub_device_manager.domain.npu.host_topology import HostTopologyProvider
+
+logger = logging.getLogger(__name__)
 
 # The UPI prefix and hexadecimal digits are case-insensitive; short forms are accepted.
 UPI_PATTERN = re.compile(r"^0[xX][0-9a-fA-F]{1,4}$")
@@ -130,7 +131,7 @@ class BindNpuDeviceTask(AsyncTask):
                 raise InvalidBindDeviceRequest(str(exc)) from exc
         if request.mac_list is None:
             request.mac_list = generate_mac_list(expected_count)
-            logger.info("No mac_list provided, generated MAC addresses: {}", request.mac_list)
+            logger.info("No mac_list provided, generated MAC addresses: %s", request.mac_list)
             return
         if not request.mac_list:
             raise InvalidBindDeviceRequest("mac_list must not be empty")
@@ -149,7 +150,7 @@ class BindNpuDeviceTask(AsyncTask):
 
     async def execute(self) -> None:
         request: BindNpuDeviceRequest = self.context.get(BIND_REQUEST_CONTEXT_KEY)
-        logger.info("Bind NPU request: upi={}, ids={}, count={}, need_nic={}, mac_list={}",
+        logger.info("Bind NPU request: upi=%s, ids=%s, count=%s, need_nic=%s, mac_list=%s",
                     request.upi, request.ids, request.count, request.need_nic, request.mac_list)
         self._validate_request(request)
         inventory = await self.npu_client.get_host_ub_devices()
@@ -170,7 +171,7 @@ class BindNpuDeviceTask(AsyncTask):
                 )
                 numa_local_npu_ids = [device.id for device in devices if device.type == UbDeviceType.NPU
                                       and topology.npu_to_numa.get(device.id) in memory_affinity.host_nodes]
-                logger.info("NPU memory affinity: policy={}, memory_nodes={}, numa_local_npu_ids={}, selected={}",
+                logger.info("NPU memory affinity: policy=%s, memory_nodes=%s, numa_local_npu_ids=%s, selected=%s",
                             policy, sorted(memory_affinity.host_nodes), numa_local_npu_ids,
                             [device.id for device in devices if device.type == UbDeviceType.NPU])
             else:
@@ -191,7 +192,7 @@ class BindNpuDeviceTask(AsyncTask):
             {"device_id": device.id, "device_type": device.type}
             for device in devices
         ]
-        logger.debug("Resolved devices: {}", device_list)
+        logger.debug("Resolved devices: %s", device_list)
         # bind_devices allocates devices and retrieves memory mapping data atomically, rolling back on failure.
         bus_guid, tid, uba, size = await self.npu_client.bind_devices(
             AllocDevicesParams(upi=request.upi, device_list=device_list)
@@ -205,7 +206,7 @@ class BindNpuDeviceTask(AsyncTask):
                                                                                         type=device.type) for device in
                                                                           devices],
                                                                       ))
-        logger.info("Bind UB devices finished, devices: {}, bus_guid: {}", device_list, bus_guid)
+        logger.info("Bind UB devices finished, devices: %s, bus_guid: %s", device_list, bus_guid)
 
 
 class ConfigureNpuNicTask(AsyncTask):
@@ -239,10 +240,10 @@ class ConfigureNpuNicTask(AsyncTask):
         try:
             await self.npu_client.configure_nics(nic_pairs, request.mac_list, svlan=request.svlan)
         except Exception as exc:
-            logger.error("Failed to configure NIC VFE, pfe pairs: {}, error: {}", nic_pairs, exc)
+            logger.error("Failed to configure NIC VFE, pfe pairs: %s, error: %s", nic_pairs, exc)
             await self._release_devices(bind_result)
             raise NicConfigurationFailed(ensure_terminal_period(str(exc))) from exc
-        logger.info("Configured NIC VFE MAC addresses: {}, svlan: {}, pfe pairs: {}",
+        logger.info("Configured NIC VFE MAC addresses: %s, svlan: %s, pfe pairs: %s",
                     request.mac_list, svlan, nic_pairs)
 
     async def _release_devices(self, bind_result: BindNpuDeviceResult) -> None:
@@ -253,7 +254,7 @@ class ConfigureNpuNicTask(AsyncTask):
         try:
             await self.npu_client.free_devices(bind_result.bus_guid, device_list)
         except Exception as exc:
-            logger.error("Failed to release devices after NIC VFE configuration failure: {}", exc)
+            logger.error("Failed to release devices after NIC VFE configuration failure: %s", exc)
 
 
 class UnbindNpuDeviceTask(AsyncTask):
@@ -280,9 +281,9 @@ class UnbindNpuDeviceTask(AsyncTask):
             raise UnbindDeviceNotFound(
                 f"no UB devices bound to bus_guid: {bus_guid}"
             )
-        logger.debug("Resolved unbind devices: {}, bus_guid: {}", device_list, bus_guid)
+        logger.debug("Resolved unbind devices: %s, bus_guid: %s", device_list, bus_guid)
         try:
             await self.npu_client.free_devices(bus_guid, device_list)
         except Exception as exc:
             raise UnbindDeviceFailed from exc
-        logger.info("Unbind UB devices finished, devices: {}, bus_guid: {}", device_list, bus_guid)
+        logger.info("Unbind UB devices finished, devices: %s, bus_guid: %s", device_list, bus_guid)

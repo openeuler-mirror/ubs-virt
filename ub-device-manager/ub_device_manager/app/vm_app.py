@@ -9,8 +9,9 @@
 # IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 # See the Mulan PSL v2 for more details.
 ##########################################################################################################
+import logging
+
 from fastapi import FastAPI
-from loguru import logger
 
 from ub_device_manager.app.models import (
     CreateVmRequest,
@@ -32,6 +33,8 @@ from ub_device_manager.domain.vm.vm_tasks import (
     PrepareVmSmbiosTask,
 )
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI()
 VM_BIND_LOCK_NAME = "vm_bind_npu_device"
 
@@ -41,7 +44,7 @@ async def create_vm(body: CreateVmRequest) -> Message:
     """
     Create UB VM
     """
-    logger.info("Start create VM request, upi: {}", body.upi)
+    logger.info("Start create VM request, upi: %s", body.upi)
 
     chain = (
         AsyncTaskChain()
@@ -62,7 +65,7 @@ async def delete_vm(name: str) -> Message:
     """
     Delete a VM by name.
     """
-    logger.info("Start delete VM request, name: {}", name)
+    logger.info("Start delete VM request, name: %s", name)
     chain = (
         AsyncTaskChain()
         .with_context({DELETE_VM_CONTEXT_KEY: name})

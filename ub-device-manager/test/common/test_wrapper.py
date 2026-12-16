@@ -11,9 +11,9 @@
 ##########################################################################################################
 """Unit tests for :mod:`ub_device_manager.common.wrapper`."""
 import asyncio
+import logging
 
 import pytest
-from loguru import logger
 from pydantic import BaseModel
 
 from ub_device_manager.common.wrapper import try_catch_log
@@ -22,11 +22,21 @@ from ub_device_manager.common.wrapper import try_catch_log
 @pytest.fixture
 def captured_logs():
     messages = []
-    sink_id = logger.add(lambda message: messages.append(message), format="{message}")
+
+    class ListHandler(logging.Handler):
+        def emit(self, record):
+            messages.append(record.getMessage())
+
+    root_logger = logging.getLogger()
+    previous_level = root_logger.level
+    handler = ListHandler()
+    root_logger.setLevel(logging.DEBUG)
+    root_logger.addHandler(handler)
     try:
         yield messages
     finally:
-        logger.remove(sink_id)
+        root_logger.removeHandler(handler)
+        root_logger.setLevel(previous_level)
 
 
 class Payload(BaseModel):

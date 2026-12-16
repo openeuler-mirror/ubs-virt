@@ -20,7 +20,7 @@
 宿主机应满足以下条件：
 
 - 使用openEuler 24.03 LTS SP3或以上版本，架构为aarch64。
-- 已安装Python 3.11，且可使用对应的pip。
+- 已安装Python 3.11。
 - 已安装Git和xz等基础工具。
 - 已安装产品配套的NPU驱动。
 - 如需同时直通Hi1825网卡，已安装产品配套的网卡驱动。
@@ -47,13 +47,7 @@ cd ubs-virt/ub-device-manager
     dnf install -y rpm-build tar gzip sudo dmidecode
     ```
 
-2. 安装Python运行依赖：
-
-    ```bash
-    python3.11 -m pip install \
-      -i https://pypi.org/simple \
-      -r requirements.txt
-    ```
+2. Python运行时依赖无需手动执行pip安装：RPM已通过`Requires`声明依赖。使用`dnf install`/`yum install`安装RPM时会自动安装依赖；若使用`rpm -ivh`安装，需先按[安装部署指导](./install.md)的2.2.5节确保前置依赖已安装。
 
 ### 2.3 构建RPM
 
@@ -71,7 +65,13 @@ cd ubs-virt/ub-device-manager
 
 ### 2.4 安装RPM
 
-1. 确认匹配到的软件包为目标版本，然后执行安装：
+1. 确认匹配到的软件包为目标版本，然后使用dnf或yum安装（推荐，会自动安装依赖）：
+
+    ```bash
+    dnf install -y ./output/ub-device-manager-*.aarch64.rpm
+    ```
+
+    如果已确保所有前置依赖均已安装，也可以使用：
 
     ```bash
     rpm -ivh output/ub-device-manager-*.aarch64.rpm

@@ -31,6 +31,14 @@ BuildArch:      aarch64
 Requires:       python3
 Requires:       sudo >= 1.9.10
 Requires:       dmidecode
+Requires:       python3-fastapi >= 0.115
+Requires:       python3-uvicorn >= 0.30
+Requires:       python3-pydantic >= 2.7
+Requires:       python3-httpx >= 0.27
+Requires:       python3-typer >= 0.12
+Requires:       python3-rich >= 13
+Requires:       python3-pyyaml >= 6
+Requires:       python3-defusedxml >= 0.7
 BuildRequires:  sudo >= 1.9.10
 
 %description
@@ -38,8 +46,7 @@ UB Device Manager: creates/deletes UB (NPU passthrough) VMs on the local node, a
 enables/disables/queries UB devices.
 It provides three entry points: HTTP, the Python SDK (ub_device_manager.ub_dm_sdk),
 and the ubdmctl CLI.
-Python dependencies (fastapi/uvicorn/pydantic/loguru/httpx/typer/rich/PyYAML, etc.)
-must be installed separately; see requirements.txt inside the package.
+Runtime Python dependencies are declared by Requires.
 
 %prep
 %setup -c

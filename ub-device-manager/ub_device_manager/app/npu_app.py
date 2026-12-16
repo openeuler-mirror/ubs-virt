@@ -10,9 +10,9 @@
 # See the Mulan PSL v2 for more details.
 ##########################################################################################################
 from typing import List
+import logging
 
 from fastapi import FastAPI
-from loguru import logger
 
 from ub_device_manager.app.models import (
     BindNpuDeviceRequest,
@@ -36,6 +36,8 @@ from ub_device_manager.domain.npu.npu_tasks import (
     UnbindNpuDeviceTask,
 )
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI()
 
 
@@ -57,7 +59,7 @@ async def bind_npu_device(body: BindNpuDeviceRequest) -> BindNpuDeviceResult:
     """
     Bind NPU devices.
     """
-    logger.info("Start bind UB devices request, upi: {}", body.upi)
+    logger.info("Start bind UB devices request, upi: %s", body.upi)
     chain = (
         AsyncTaskChain()
         .with_context({BIND_REQUEST_CONTEXT_KEY: body})
@@ -72,7 +74,7 @@ async def unbind_npu_device(body: UnbindNpuDeviceRequest) -> Message:
     """
     Unbind NPU devices.
     """
-    logger.info("Start unbind UB devices request, bus_guid: {}", body.bus_guid)
+    logger.info("Start unbind UB devices request, bus_guid: %s", body.bus_guid)
     if not body.bus_guid.strip():
         raise InvalidUnbindDeviceRequest("bus_guid is required")
 

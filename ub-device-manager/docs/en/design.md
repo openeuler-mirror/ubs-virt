@@ -29,7 +29,7 @@ The component receives the base VM XML prepared by the user, connects device sel
 | HTTPX | Synchronous HTTP client for the SDK and CLI, accessing the service through UDS. |
 | Typer, Rich, PyYAML | Generates the CLI based on the local OpenAPI contract, parses command parameters, and displays tables, tree results, and error information. |
 | defusedxml, ElementTree | The former parses and checks input XML, and the latter builds and serializes output XML. |
-| Loguru, ContextVar | Writes logs and passes request IDs and task context in asynchronous requests. |
+| logging, ContextVar | Writes logs and passes request IDs and task context in asynchronous requests. |
 | systemd, TOML | Manages service processes and running parameters. |
 
 > [!NOTE]

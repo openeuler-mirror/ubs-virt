@@ -73,17 +73,17 @@ dmidecode-3.5-4.oe2403sp4.aarch64
 
 #### 2.1.4 Checking Python Dependencies
 
-1. Run the following command to check whether the Python dependencies of ub-device-manager are installed:
+1. Run the following command to check whether the Python runtime dependencies of ub-device-manager are installed:
 
     ```bash
     python3.11 -c \
-    "import fastapi, uvicorn, pydantic, loguru, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
+    "import fastapi, uvicorn, pydantic, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
     ```
 
 2. If the output contains `Python dependencies available`, the Python dependencies are installed.
 
 > [!NOTE]
-> If all checks in sections 2.1.1 through 2.1.4 pass, you can skip package installation. Still complete section 2.1.5 and verify the libvirtd and QEMU settings in steps 2 through 8 of [Installing Virtualization Components](#222-installing-virtualization-components).
+> If all checks in sections 2.1.1 through 2.1.4 pass and ub-device-manager is already installed, you can skip package installation. Otherwise, still install ub-device-manager as described in section 3. Still complete section 2.1.5 and verify the libvirtd and QEMU settings in steps 2 through 8 of [Installing Virtualization Components](#222-installing-virtualization-components).
 
 #### 2.1.5 Loading and Checking Kernel Modules for UB Passthrough
 
@@ -257,31 +257,35 @@ UBS Engine access authorization is configured after the ub-device-manager RPM is
     > - In the example output, the fifth byte of the Header and Data fields is `00`.
     > - In SMBIOS, the fifth byte of the Header and Data fields is the Flag field, which indicates whether the BMC obtained the data. `00` indicates success and `FF` indicates failure. The BMC must obtain the data successfully; otherwise, subsequent NPU passthrough VM workflows are affected.
 
-#### 2.2.5 Installing Python Dependencies
+#### 2.2.5 Installing Python Dependencies (Optional)
 
-1. Run the following command to download the Python dependencies required to run ub-device-manager:
+The ub-device-manager RPM declares the Python runtime dependencies through `Requires`. When installing the RPM with `dnf install` or `yum install`, the package manager automatically installs the required dependencies; no manual pip installation is needed.
 
-    ```bash
-    python3.11 -m pip install -i https://pypi.org/simple \
-      'fastapi>=0.115,<1' \
-      'uvicorn>=0.30,<1' \
-      'pydantic>=2.7,<3' \
-      'loguru>=0.7,<1' \
-      'httpx>=0.27,<1' \
-      'typer>=0.12,<1' \
-      'rich>=13,<15' \
-      'PyYAML>=6,<7' \
-      'defusedxml>=0.7,<1'
-    ```
+If you install with `rpm -ivh`, ensure that the following prerequisites are installed first; otherwise installation fails because of missing dependencies:
 
-2. After the installation is complete, run the following command to verify that the dependencies are installed successfully:
+```bash
+dnf install -y \
+  python3 \
+  python3-fastapi \
+  python3-uvicorn \
+  python3-pydantic \
+  python3-httpx \
+  python3-typer \
+  python3-rich \
+  python3-pyyaml \
+  python3-defusedxml \
+  sudo \
+  dmidecode
+```
 
-    ```bash
-    python3.11 -c \
-    "import fastapi, uvicorn, pydantic, loguru, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
-    ```
+Run the following command to verify the Python dependencies:
 
-3. If the output contains `Python dependencies available`, the Python dependencies are installed.
+```bash
+python3.11 -c \
+"import fastapi, uvicorn, pydantic, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
+```
+
+If the output contains `Python dependencies available`, the dependencies are installed.
 
 ## 3. Installing the Software Package
 
@@ -293,11 +297,28 @@ UBS Engine access authorization is configured after the ub-device-manager RPM is
     ls -lh ub-device-manager-*.aarch64.rpm
     ```
 
-2. Ensure that the matched file is the target version to install, and then run the following command:
+2. Ensure that the matched file is the target version to install, and then use either of the following methods:
+
+    Method 1 (recommended): Install with dnf/yum, which automatically resolves and installs the dependencies declared in `Requires`:
+
+    ```bash
+    dnf install -y ./ub-device-manager-*.aarch64.rpm
+    ```
+
+    You can also use:
+
+    ```bash
+    yum install -y ./ub-device-manager-*.aarch64.rpm
+    ```
+
+    Method 2: If all prerequisites have been installed as described in section 2.2.5, install with rpm:
 
     ```bash
     rpm -ivh ub-device-manager-*.aarch64.rpm
     ```
+
+    > [!NOTE]
+    > `rpm -ivh` does not install dependencies automatically. If `python3`, `sudo`, `dmidecode`, or any Python dependency package declared in `Requires` is missing, the installation fails. Install the prerequisites in section 2.2.5 first, or use the dnf/yum method above.
 
 3. Check the installation result:
 
@@ -305,7 +326,14 @@ UBS Engine access authorization is configured after the ub-device-manager RPM is
     rpm -q ub-device-manager
     ```
 
-4. The installation process performs the following operations:
+4. Confirm that the Python runtime dependencies are available:
+
+    ```bash
+    python3.11 -c \
+    "import fastapi, uvicorn, pydantic, httpx, typer, rich, yaml, defusedxml; print('Python dependencies available')"
+    ```
+
+5. The installation process performs the following operations:
 
    - Creates the service account and user group `ub-device-manager`.
    - Installs the server, CLI, and Python SDK.
@@ -418,6 +446,12 @@ rpm -e ub-device-manager
 ### 5.2 Installing the New Version
 
 Go to the directory that contains the new-version RPM package, confirm that the matched file in the directory is the target version, and then run the following command:
+
+```bash
+dnf install -y ./ub-device-manager-*.aarch64.rpm
+```
+
+If all prerequisites required by the new version have been installed, you can also use:
 
 ```bash
 rpm -ivh ub-device-manager-*.aarch64.rpm
