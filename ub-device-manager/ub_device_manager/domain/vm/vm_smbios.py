@@ -14,10 +14,11 @@ from __future__ import annotations
 import re
 import subprocess
 from dataclasses import dataclass
-
-from loguru import logger
+import logging
 
 from ub_device_manager.exceptions import VmXmlBuildFailed
+
+logger = logging.getLogger(__name__)
 
 
 # SMBIOS Type 131 (UB INFO) field layout:
@@ -101,7 +102,7 @@ class VmSmbios:
 
     def get_type131(self) -> SmbiosType131:
         """Require valid host Type 131 data for an NPU passthrough VM."""
-        logger.info("Reading host SMBIOS Type 131, timeout={}s", SMBIOS_READ_TIMEOUT_SECONDS)
+        logger.info("Reading host SMBIOS Type 131, timeout=%ss", SMBIOS_READ_TIMEOUT_SECONDS)
         try:
             result = subprocess.run(
                 ["/usr/bin/sudo", "-n", "/usr/sbin/dmidecode", "-t", "131", "-u"],
@@ -111,12 +112,12 @@ class VmSmbios:
                 timeout=SMBIOS_READ_TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired as exc:
-            logger.error("Host SMBIOS Type 131 read timed out after {}s", SMBIOS_READ_TIMEOUT_SECONDS)
+            logger.error("Host SMBIOS Type 131 read timed out after %ss", SMBIOS_READ_TIMEOUT_SECONDS)
             raise VmXmlBuildFailed(
                 f"Cannot read host SMBIOS Type 131: timed out after {SMBIOS_READ_TIMEOUT_SECONDS}s"
             ) from exc
         except (OSError, subprocess.CalledProcessError) as exc:
-            logger.error("Cannot read host SMBIOS Type 131: {}", exc)
+            logger.error("Cannot read host SMBIOS Type 131: %s", exc)
             raise VmXmlBuildFailed("Cannot read host SMBIOS Type 131") from exc
         parsed = self.parse_type131(result.stdout)
         if parsed is None:

@@ -12,10 +12,11 @@
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
-
-from loguru import logger
+import logging
 
 from ub_device_manager.exceptions import AffinityTopologyUnavailable
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ub_device_manager.domain.npu.npu_client import UbDeviceInfo
@@ -49,7 +50,7 @@ class HostTopologyProvider:
                 try:
                     numa_text = numa_path.read_text(encoding="utf-8").strip()
                     node = int(numa_text, 16)
-                    logger.debug("NPU NUMA mapping: npu_id={}, fe_id={}, raw_value={!r}, numa={}",
+                    logger.debug("NPU NUMA mapping: npu_id=%s, fe_id=%s, raw_value=%r, numa=%s",
                                  device.id, fe_id, numa_text, node)
                 except (OSError, ValueError) as exc:
                     raise AffinityTopologyUnavailable(

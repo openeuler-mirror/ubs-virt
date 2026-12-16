@@ -13,10 +13,10 @@ import asyncio
 import os
 from typing import List, Dict
 from xml.etree import ElementTree as ET
+import logging
 
 import libvirt
 from pydantic import BaseModel, Field
-from loguru import logger
 
 from ub_device_manager.exceptions import (
     GetVmInfoFailed,
@@ -24,6 +24,9 @@ from ub_device_manager.exceptions import (
     VmDefineStartFailed,
     VmDeletionFailed,
 )
+
+logger = logging.getLogger(__name__)
+
 DEFAULT_LIBVIRT_URI = "qemu:///system"
 
 
@@ -119,7 +122,7 @@ class VMClient:
             domain.undefineFlags(libvirt.VIR_DOMAIN_UNDEFINE_NVRAM)
 
         except Exception as e:
-            logger.error("Failed to delete vm {}, error: {}.", name, e)
+            logger.error("Failed to delete vm %s, error: %s.", name, e)
             raise VmDeletionFailed from e
 
     @staticmethod
@@ -200,9 +203,9 @@ class VMClient:
                 raise VmDefineStartFailed("Failed to define VM domain")
 
             domain_name = await asyncio.to_thread(domain.name)
-            logger.info("Start VM domain: {}", domain_name)
+            logger.info("Start VM domain: %s", domain_name)
             await asyncio.to_thread(domain.create)
-            logger.info("VM domain started: {}", domain_name)
+            logger.info("VM domain started: %s", domain_name)
         except Exception as exc:
             # Undefine a successfully defined domain if startup fails.
             if domain is not None:
@@ -212,7 +215,7 @@ class VMClient:
                 )
             if isinstance(exc, VmDefineStartFailed):
                 raise
-            logger.error("Define/start VM failed, error: {}", exc)
+            logger.error("Define/start VM failed, error: %s", exc)
             raise VmDefineStartFailed("Failed to define/start VM domain") from exc
         finally:
             await self.disconnect(conn)

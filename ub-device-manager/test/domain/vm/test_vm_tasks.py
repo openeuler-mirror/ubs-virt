@@ -420,7 +420,7 @@ class TestBuildAndStartVmTask:
 
         assert events == ["log", "free"]
         mock_error.assert_called_once()
-        assert "pfe_guids={}" in mock_error.call_args.args[0]
+        assert "pfe_guids=%s" in mock_error.call_args.args[0]
         assert mock_error.call_args.args[1] == ["pfe-guid"]
         assert "unhealthy" in mock_error.call_args.args[2]
         mock_configure.assert_not_awaited()

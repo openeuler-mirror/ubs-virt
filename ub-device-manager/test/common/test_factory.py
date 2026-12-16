@@ -10,6 +10,7 @@
 # See the Mulan PSL v2 for more details.
 ##########################################################################################################
 """Unit tests for :mod:`ub_device_manager.common.factory`."""
+import uuid
 from unittest.mock import patch
 
 import pytest
@@ -19,6 +20,8 @@ from starlette.requests import Request
 from test.helpers import make_fake_chain
 
 from ub_device_manager.app import npu_app, vm_app
+from ub_device_manager.common import factory as factory_module
+from ub_device_manager.common import logger as logger_module
 from ub_device_manager.common.factory import (
     _format_validation_error,
     create_app,
@@ -83,6 +86,20 @@ class TestGlobalExceptionHandler:
 
         assert response.status_code == 500
         assert "boom" in response.json()
+
+    @patch.object(vm_app, "AsyncTaskChain", make_fake_chain(error=RuntimeError("boom")))
+    async def test_unexpected_error_logs_with_request_id(self, client):
+        request_ids = []
+
+        def record_request_id(*args, **kwargs):
+            request_ids.append(logger_module.REQUEST_ID_VAR.get())
+
+        with patch.object(factory_module.logger, "error", side_effect=record_request_id):
+            response = client.post("/vm/create", json={"upi": "0x1", "xml_text": "<domain/>"})
+
+        assert response.status_code == 500
+        assert len(request_ids) == 1
+        uuid.UUID(request_ids[0])
 
 
 class TestFormatValidationError:

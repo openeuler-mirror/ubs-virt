@@ -9,14 +9,16 @@
 # IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 # See the Mulan PSL v2 for more details.
 ##########################################################################################################
+import logging
 import os
+import stat
 import sys
 
-import stat
-from loguru import logger
 import uvicorn
 
 from ub_device_manager.common.logger import setup_logging
+
+logger = logging.getLogger(__name__)
 
 SOCKET_PATH = "/var/run/ub_device_manager/ub_device_manager.sock"
 

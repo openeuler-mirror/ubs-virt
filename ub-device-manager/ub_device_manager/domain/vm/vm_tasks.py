@@ -13,9 +13,9 @@ from __future__ import annotations
 import os
 import asyncio
 from typing import List, Optional
+import logging
 
 from defusedxml.ElementTree import ParseError
-from loguru import logger
 from pydantic import BaseModel
 
 from ub_device_manager.app.models import BindNpuDeviceRequest, CreateVmRequest
@@ -48,6 +48,8 @@ from ub_device_manager.domain.vm.vm_client import VMClient, VmInfo
 from ub_device_manager.domain.vm.vm_xml_builder import VmXmlBuilder
 from ub_device_manager.domain.vm.vm_smbios import SmbiosType131, VmSmbios
 from ub_device_manager.domain.vm.vm_memory_affinity import VmMemoryAffinityParser
+
+logger = logging.getLogger(__name__)
 
 
 class GetVmsListResp(BaseModel):
@@ -147,7 +149,7 @@ class PrepareVmXmlTask(AsyncTask):
         """
         if mac_list is None:
             generated = generate_mac_list(expected_count)
-            logger.info("No mac_list provided, generated MAC addresses: {}", generated)
+            logger.info("No mac_list provided, generated MAC addresses: %s", generated)
             return generated
         if not mac_list:
             raise InvalidCreateVmRequest("mac_list must not be empty")
@@ -172,16 +174,16 @@ class PrepareVmXmlTask(AsyncTask):
         if request.xml_path is not None:
             xml_input = request.xml_path
             if not os.path.isfile(xml_input):
-                logger.error("Invalid XML file path: {}", xml_input)
+                logger.error("Invalid XML file path: %s", xml_input)
                 raise InvalidCreateVmRequest("invalid xml input")
             try:
                 file_size = os.path.getsize(xml_input)
             except OSError as exc:
-                logger.error("Stat XML file failed: {}", exc)
+                logger.error("Stat XML file failed: %s", exc)
                 raise InvalidCreateVmRequest("invalid xml input") from exc
             if file_size > max_xml_size:
                 logger.error(
-                    "XML file too large: {} bytes, max allowed: {} bytes",
+                    "XML file too large: %s bytes, max allowed: %s bytes",
                     file_size,
                     max_xml_size,
                 )
@@ -192,14 +194,14 @@ class PrepareVmXmlTask(AsyncTask):
                 with open(xml_input, "r", encoding="utf-8") as xml_file:
                     xml_input = xml_file.read()
             except (OSError, UnicodeDecodeError) as exc:
-                logger.error("Read XML file failed: {}", exc)
+                logger.error("Read XML file failed: %s", exc)
                 raise InvalidCreateVmRequest("invalid xml input") from exc
         else:
             xml_input = request.xml_text
             text_size = len(xml_input.encode("utf-8"))
             if text_size > max_xml_size:
                 logger.error(
-                    "XML text too large: {} bytes, max allowed: {} bytes",
+                    "XML text too large: %s bytes, max allowed: %s bytes",
                     text_size,
                     max_xml_size,
                 )
@@ -210,7 +212,7 @@ class PrepareVmXmlTask(AsyncTask):
         try:
             xml_builder.validate_input_xml(xml_input, cvm=request.cvm is True)
         except (ParseError, ValueError) as exc:
-            logger.error("Invalid XML input: {}", exc)
+            logger.error("Invalid XML input: %s", exc)
             raise InvalidCreateVmRequest("invalid xml input") from exc
 
         return xml_input
@@ -284,12 +286,12 @@ class BuildAndStartVmTask(AsyncTask):
             try:
                 await self.npu_client.free_devices(bind_result.bus_guid, device_list)
             except Exception as exc:
-                logger.error("Rollback allocated UB devices failed, bus_guid: {}, error: {}.",
+                logger.error("Rollback allocated UB devices failed, bus_guid: %s, error: %s.",
                              bind_result.bus_guid, exc)
             raise
 
         logger.info(
-            "Create VM finished, devices: {}, bus_guid: {}",
+            "Create VM finished, devices: %s, bus_guid: %s",
             device_list,
             bind_result.bus_guid,
         )
@@ -309,7 +311,7 @@ class BuildAndStartVmTask(AsyncTask):
         except TimeoutError as exc:
             detail = ensure_terminal_period(f"H2N check failed before NIC configuration: {exc}")
             logger.error(
-                "H2N check failed before NIC configuration: pfe_guids={}, reason={}",
+                "H2N check failed before NIC configuration: pfe_guids=%s, reason=%s",
                 [guid for guid, _ in nic_pairs], ensure_terminal_period(str(exc)),
             )
             raise H2NCheckFailed(detail) from exc

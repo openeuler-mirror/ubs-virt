@@ -20,7 +20,7 @@ Unless otherwise specified, run all commands in this document on the host as the
 The host must meet the following requirements:
 
 - Use openEuler 24.03 LTS SP3 or later with the aarch64 architecture.
-- Python 3.11 is installed, and the corresponding pip is available.
+- Python 3.11 is installed.
 - Basic tools such as Git and xz are installed.
 - The NPU driver provided with the product is installed.
 - If Hi1825 NIC passthrough is also required, the NIC driver provided with the product is installed.
@@ -47,13 +47,7 @@ cd ubs-virt/ub-device-manager
     dnf install -y rpm-build tar gzip sudo dmidecode
     ```
 
-2. Install the Python runtime dependencies:
-
-    ```bash
-    python3.11 -m pip install \
-      -i https://pypi.org/simple \
-      -r requirements.txt
-    ```
+2. No manual pip installation is required for the Python runtime dependencies: the RPM declares the dependencies through `Requires`. When installing the RPM with `dnf install` or `yum install`, the dependencies are installed automatically. If you use `rpm -ivh`, first ensure that the prerequisites are installed as described in section 2.2.5 of the [Installation and Deployment Guide](./install.md).
 
 ### 2.3 Building the RPM
 
@@ -71,7 +65,13 @@ cd ubs-virt/ub-device-manager
 
 ### 2.4 Installing the RPM
 
-1. Confirm that the matched package is the target version, and then install it:
+1. Confirm that the matched package is the target version, and then install it with dnf or yum (recommended; dependencies are installed automatically):
+
+    ```bash
+    dnf install -y ./output/ub-device-manager-*.aarch64.rpm
+    ```
+
+    If all prerequisites have been installed, you can also use:
 
     ```bash
     rpm -ivh output/ub-device-manager-*.aarch64.rpm

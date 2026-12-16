@@ -6,11 +6,12 @@ import asyncio
 import re
 import time
 from pathlib import Path
-
-from loguru import logger
+import logging
 
 from ub_device_manager.common.config import CONFIG, H2NMode
 from ub_device_manager.domain.npu.npu_client import NpuClient, ProductType
+
+logger = logging.getLogger(__name__)
 
 HEALTHY_STATES = {"PF/IDLE", "PPF/IDLE"}
 SAFE_DEVICE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$")
@@ -79,7 +80,7 @@ async def wait_h2n_healthy(pfe_guids: list[str], config: dict | None = None) -> 
         except Exception as exc:
             healthy, detail = False, f"H2N probe failed: {exc}"
         logger.debug(
-            "H2N probe result: attempt={}, healthy={}, pfe_guids={}, detail={}.",
+            "H2N probe result: attempt=%s, healthy=%s, pfe_guids=%s, detail=%s.",
             attempts, healthy, pfe_guids, detail.rstrip("."),
         )
         now = time.monotonic()
@@ -87,7 +88,7 @@ async def wait_h2n_healthy(pfe_guids: list[str], config: dict | None = None) -> 
             if healthy_since is None and now <= deadline:
                 healthy_since = now
             if healthy_since is not None and now - healthy_since >= config["healthy_stable_duration"]:
-                logger.info("H2N links healthy after {} probes, PFE count {}.", attempts, len(set(pfe_guids)))
+                logger.info("H2N links healthy after %s probes, PFE count %s.", attempts, len(set(pfe_guids)))
                 return
         else:
             healthy_since = None

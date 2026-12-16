@@ -1,7 +1,8 @@
 import inspect
-
-from loguru import logger
+import logging
 from functools import wraps
+
+logger = logging.getLogger(__name__)
 
 
 def try_catch_log(func):

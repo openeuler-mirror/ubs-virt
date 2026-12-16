@@ -16,12 +16,14 @@ import subprocess
 from enum import IntEnum
 from pathlib import Path
 from typing import Any, List, Optional
+import logging
 
-from loguru import logger
 from pydantic import BaseModel, Field, constr
 
 from ub_device_manager.common.wrapper import try_catch_log
 from ub_device_manager.constants import MB_TO_B
+
+logger = logging.getLogger(__name__)
 
 
 class AffinityDeviceInfo(BaseModel):
@@ -246,20 +248,20 @@ class NpuClient:
         )
         if option == "-m":
             logger.info(
-                "VF MAC configuration command succeeded: interface={}, function_id={}, mac={}, "
-                "exit_code={}, stdout={!r}, stderr={!r}.",
+                "VF MAC configuration command succeeded: interface=%s, function_id=%s, mac=%s, "
+                "exit_code=%s, stdout=%r, stderr=%r.",
                 interface, function_id, value, result.returncode, result.stdout, result.stderr,
             )
         elif option == "-s":
             logger.info(
-                "VF SVLAN configuration command succeeded: interface={}, function_id={}, vlan={}, "
-                "exit_code={}, stdout={!r}, stderr={!r}.",
+                "VF SVLAN configuration command succeeded: interface=%s, function_id=%s, vlan=%s, "
+                "exit_code=%s, stdout=%r, stderr=%r.",
                 interface, function_id, value, result.returncode, result.stdout, result.stderr,
             )
         else:
             logger.info(
-                "VF MAC/SVLAN clear command succeeded: interface={}, function_id={}, "
-                "exit_code={}, stdout={!r}, stderr={!r}.",
+                "VF MAC/SVLAN clear command succeeded: interface=%s, function_id=%s, "
+                "exit_code=%s, stdout=%r, stderr=%r.",
                 interface, function_id, result.returncode, result.stdout, result.stderr,
             )
 
@@ -275,7 +277,7 @@ class NpuClient:
         """
         macs = build_mac_list(mac_list, len(pairs))
         vlan = str(normalize_svlan(svlan))
-        logger.info("Configuring NIC VFEs: pfe pairs={}, mac_list={}, svlan={}", pairs, macs, vlan)
+        logger.info("Configuring NIC VFEs: pfe pairs=%s, mac_list=%s, svlan=%s", pairs, macs, vlan)
         configured = []
         pfe_guid = None
         function_id = None
@@ -295,8 +297,8 @@ class NpuClient:
             return configured
         except BaseException as exc:
             logger.error(
-                "NIC configuration failed before rollback: step={}, pfe_guid={}, interface={}, "
-                "function_id={}, error={}, exit_code={}, stdout={!r}, stderr={!r}.",
+                "NIC configuration failed before rollback: step=%s, pfe_guid=%s, interface=%s, "
+                "function_id=%s, error=%s, exit_code=%s, stdout=%r, stderr=%r.",
                 step, pfe_guid, interface, function_id, exc,
                 getattr(exc, "returncode", None),
                 getattr(exc, "stdout", None), getattr(exc, "stderr", None),
@@ -312,8 +314,8 @@ class NpuClient:
                 await asyncio.to_thread(cls._run_nic_command, interface, function_id, "-c")
             except Exception as exc:
                 logger.error(
-                    "Failed to clear VF MAC/SVLAN configuration: interface={}, function_id={}, "
-                    "error={}, exit_code={}, stdout={!r}, stderr={!r}.",
+                    "Failed to clear VF MAC/SVLAN configuration: interface=%s, function_id=%s, "
+                    "error=%s, exit_code=%s, stdout=%r, stderr=%r.",
                     interface, function_id, exc, getattr(exc, "returncode", None),
                     getattr(exc, "stdout", None), getattr(exc, "stderr", None),
                 )

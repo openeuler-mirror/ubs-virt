@@ -29,7 +29,7 @@
 | HTTPX | SDK和CLI的同步HTTP客户端，通过UDS访问服务。 |
 | Typer、Rich、PyYAML | 根据本地OpenAPI契约生成CLI，解析命令参数并展示表格、树形结果和错误信息。 |
 | defusedxml、ElementTree | 前者解析并检查输入XML，后者构建和序列化输出XML。 |
-| Loguru、ContextVar | 输出日志，并在异步请求中传递请求标识和任务上下文。 |
+| logging、ContextVar | 输出日志，并在异步请求中传递请求标识和任务上下文。 |
 | systemd、TOML | 管理服务进程和运行参数。 |
 
 > [!NOTE] 说明
