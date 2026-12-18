@@ -196,7 +196,7 @@ docker run -it --name=${container_name} \
 
 ## FAQ
 
-1. 业务调用`rtSetDevice`时报错`[MCS] FATAL: MCS init failed - refusing rtSetDevice`：
+1. 业务调用`rtSetDevice`时报错`MCS init failed - refusing rtSetDevice`：
 
     检查vNPU配置文件：必填字段是否齐全、`aicore-quota`是否在[1, 100]区间内、`vnpu_priority`是否为0或1、`shm-id`是否与其他vNPU一致。具体原因可查看`/var/log/enpu/mcs/`目录下的日志。
 

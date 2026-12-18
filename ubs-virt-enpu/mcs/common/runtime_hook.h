@@ -18,9 +18,8 @@
 
 #include <dlfcn.h>
 #include <stdint.h>
-#include <stdio.h>
-
 #include "ascend_compat.h"
+#include "mcs_log.h"
 
 /* rtError_t is provided by ascend_compat.h (or by <runtime/rt.h> in Ascend SDK) */
 
@@ -45,7 +44,7 @@ typedef rtError_t (*rt_symbol_t)();
     ({                                                                       \
         rt_symbol_t _entry = (rt_symbol_t)RUNTIME_FIND_ENTRY(table, symbol); \
         if (!_entry) {                                                       \
-            fprintf(stderr, "HOOK ERROR: %s - %s\n", #symbol, dlerror());    \
+            LOG_ERROR("HOOK ERROR: %s - %s", #symbol, dlerror());            \
         }                                                                    \
         _entry ? _entry(__VA_ARGS__) : -1;                                   \
     })

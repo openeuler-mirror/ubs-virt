@@ -115,9 +115,7 @@ int mcs_load_config(const char *file_path, mcs_config_t *cfg)
              * garbage into 0, which would hide a malformed config. */
             int32_t phy = 0;
             if (mcs_parse_int32(value, &phy) != 0 || phy < 0) {
-                fprintf(stderr,
-                        "[MCS] FATAL: invalid physical-npu-id '%s' (must be an integer >= 0) - refusing to start\n",
-                        value);
+                LOG_ERROR("invalid physical-npu-id '%s' (must be an integer >= 0) - refusing to start", value);
                 (void)fclose(fp);
                 (void)memset(cfg, 0, sizeof(*cfg));
                 return -1;
@@ -131,10 +129,8 @@ int mcs_load_config(const char *file_path, mcs_config_t *cfg)
              * refuse to start. */
             int32_t vnpu = 0;
             if (mcs_parse_int32(value, &vnpu) != 0 || vnpu < 0 || vnpu >= MCS_MAX_VNPU) {
-                fprintf(stderr,
-                        "[MCS] FATAL: invalid virtual-npu-id '%s' (must be an integer in [0, %d)) - "
-                        "refusing to start\n",
-                        value, MCS_MAX_VNPU);
+                LOG_ERROR("invalid virtual-npu-id '%s' (must be an integer in [0, %d)) - refusing to start", value,
+                          MCS_MAX_VNPU);
                 (void)fclose(fp);
                 (void)memset(cfg, 0, sizeof(*cfg));
                 return -1;
@@ -147,10 +143,8 @@ int mcs_load_config(const char *file_path, mcs_config_t *cfg)
              * into an uncontrolled pass-through. */
             int32_t quota = 0;
             if (mcs_parse_int32(value, &quota) != 0 || quota < MCS_MIN_AICORE_QUOTA || quota > MCS_MAX_AICORE_QUOTA) {
-                fprintf(stderr,
-                        "[MCS] FATAL: invalid aicore-quota '%s' (must be an integer in [%d, %d]) - "
-                        "refusing to start\n",
-                        value, MCS_MIN_AICORE_QUOTA, MCS_MAX_AICORE_QUOTA);
+                LOG_ERROR("invalid aicore-quota '%s' (must be an integer in [%d, %d]) - refusing to start", value,
+                          MCS_MIN_AICORE_QUOTA, MCS_MAX_AICORE_QUOTA);
                 (void)fclose(fp);
                 (void)memset(cfg, 0, sizeof(*cfg));
                 return -1;
@@ -163,8 +157,7 @@ int mcs_load_config(const char *file_path, mcs_config_t *cfg)
              * The > 0 range check below is the single source of truth. */
             int32_t mem = 0;
             if (mcs_parse_int32(value, &mem) != 0) {
-                fprintf(stderr, "[MCS] FATAL: invalid memory-quota '%s' (must be an integer > 0) - refusing to start\n",
-                        value);
+                LOG_ERROR("invalid memory-quota '%s' (must be an integer > 0) - refusing to start", value);
                 (void)fclose(fp);
                 (void)memset(cfg, 0, sizeof(*cfg));
                 return -1;
@@ -177,8 +170,7 @@ int mcs_load_config(const char *file_path, mcs_config_t *cfg)
              * fatal, like vcann-rt. */
             int32_t prio = 0;
             if (mcs_parse_int32(value, &prio) != 0 || prio < 0 || prio > 1) {
-                fprintf(stderr, "[MCS] FATAL: invalid vnpu_priority '%s' (must be 0 or 1) - refusing to start\n",
-                        value);
+                LOG_ERROR("invalid vnpu_priority '%s' (must be 0 or 1) - refusing to start", value);
                 (void)fclose(fp);
                 (void)memset(cfg, 0, sizeof(*cfg));
                 return -1;

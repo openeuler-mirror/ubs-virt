@@ -172,11 +172,9 @@ __attribute__((visibility("default"))) rtError_t rtSetDevice(int32_t devId)
          * must NOT degrade into an uncontrolled pass-through - the
          * application sees rtSetDevice fail and cannot use the device
          * without the configured limits. */
-        LOG_ERROR("MCS init failed");
-        fprintf(stderr,
-                "[MCS] FATAL: MCS init failed - refusing rtSetDevice. Fix the config (%s) and "
-                "restart the process. See /var/log/enpu/mcs/ for details.\n",
-                getenv("MCS_CONFIG") != NULL ? getenv("MCS_CONFIG") : MCS_CONFIG_PATH);
+        LOG_ERROR("MCS init failed - refusing rtSetDevice. Fix the config (%s) and restart the process. "
+                  "See /var/log/enpu/mcs/ for details.",
+                  getenv("MCS_CONFIG") != NULL ? getenv("MCS_CONFIG") : MCS_CONFIG_PATH);
         return -1;
     }
     if (real_rtSetDevice != NULL) {
