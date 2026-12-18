@@ -152,11 +152,7 @@ static void mcs_global_init(void)
     (void)pthread_once(&g_mcs_init_once, mcs_global_init_once);
 }
 
-/* ---------------------------------------------------------------------------
- * Intercepted functions (visibility default for LD_PRELOAD)
- * ------------------------------------------------------------------------- */
-
-__attribute__((visibility("default"))) rtError_t rtSetDevice(int32_t devId)
+RUNTIME_HOOK_DEFINE(rtSetDevice, int32_t devId)
 {
     int log_ret = log_init();
     if (log_ret != ENPU_SUCCESS) {
@@ -183,8 +179,7 @@ __attribute__((visibility("default"))) rtError_t rtSetDevice(int32_t devId)
     return -1;
 }
 
-__attribute__((visibility("default"))) rtError_t rtGetDeviceInfo(uint32_t deviceId, int32_t moduleType,
-                                                                 int32_t infoType, int64_t *val)
+RUNTIME_HOOK_DEFINE(rtGetDeviceInfo, uint32_t deviceId, int32_t moduleType, int32_t infoType, int64_t *val)
 {
     load_rt_libraries();
 
@@ -244,13 +239,7 @@ static uint32_t mcs_lazy_limited_aicube(void)
     return g_lazy_limited_aicube;
 }
 
-/*
- * Intercept rtGetAiCoreCount and always report the quota-limited aicube
- * count. The real function only returns the static per-SoC spec value, which
- * the user process must not see as available. Works whether or not the full
- * MCS init has completed.
- */
-__attribute__((visibility("default"))) rtError_t rtGetAiCoreCount(uint32_t *aiCoreCnt)
+RUNTIME_HOOK_DEFINE(rtGetAiCoreCount, uint32_t *aiCoreCnt)
 {
     load_rt_libraries();
 
@@ -301,11 +290,8 @@ static inline void mcs_before_kernel_launch(void)
     mcs_before_launch(g_mcs_state, g_vnpu_id, g_mcs_config.vnpu_priority);
 }
 
-/* ---------------------------------------------------------------------------
- * rtKernelLaunch (stubFunc-based)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtKernelLaunch(const void *stubFunc, uint32_t blockDim, void *args,
-                                                                uint32_t argsSize, void *smDesc, void *stm)
+RUNTIME_HOOK_DEFINE(rtKernelLaunch, const void *stubFunc, uint32_t blockDim, void *args, uint32_t argsSize,
+                    void *smDesc, void *stm)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtKernelLaunch stub=%p blockDim %u", stubFunc, blockDim);
@@ -316,13 +302,8 @@ __attribute__((visibility("default"))) rtError_t rtKernelLaunch(const void *stub
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtKernelLaunchWithHandle (handle-based, with kernelInfo)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtKernelLaunchWithHandle(void *hdl, const uint64_t tilingKey,
-                                                                          uint32_t blockDim, void *argsInfo,
-                                                                          void *smDesc, void *stm,
-                                                                          const void *kernelInfo)
+RUNTIME_HOOK_DEFINE(rtKernelLaunchWithHandle, void *hdl, const uint64_t tilingKey, uint32_t blockDim, void *argsInfo,
+                    void *smDesc, void *stm, const void *kernelInfo)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtKernelLaunchWithHandle hdl=%p tilingKey=%lu blockDim %u -> %u", hdl, (unsigned long)tilingKey,
@@ -334,13 +315,8 @@ __attribute__((visibility("default"))) rtError_t rtKernelLaunchWithHandle(void *
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtKernelLaunchWithHandleV2 (handle-based, with cfgInfo)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtKernelLaunchWithHandleV2(void *hdl, const uint64_t tilingKey,
-                                                                            uint32_t blockDim, void *argsInfo,
-                                                                            void *smDesc, void *stm,
-                                                                            const void *cfgInfo)
+RUNTIME_HOOK_DEFINE(rtKernelLaunchWithHandleV2, void *hdl, const uint64_t tilingKey, uint32_t blockDim, void *argsInfo,
+                    void *smDesc, void *stm, const void *cfgInfo)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtKernelLaunchWithHandleV2 hdl=%p tilingKey=%lu blockDim %u -> %u", hdl, (unsigned long)tilingKey,
@@ -352,12 +328,8 @@ __attribute__((visibility("default"))) rtError_t rtKernelLaunchWithHandleV2(void
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtKernelLaunchWithFlag (stubFunc-based, with flags)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtKernelLaunchWithFlag(const void *stubFunc, uint32_t blockDim,
-                                                                        void *argsInfo, void *smDesc, void *stm,
-                                                                        uint32_t flags)
+RUNTIME_HOOK_DEFINE(rtKernelLaunchWithFlag, const void *stubFunc, uint32_t blockDim, void *argsInfo, void *smDesc,
+                    void *stm, uint32_t flags)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtKernelLaunchWithFlag stub=%p blockDim %u", stubFunc, blockDim);
@@ -368,12 +340,8 @@ __attribute__((visibility("default"))) rtError_t rtKernelLaunchWithFlag(const vo
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtKernelLaunchWithFlagV2 (stubFunc-based, with flags + cfgInfo)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtKernelLaunchWithFlagV2(const void *stubFunc, uint32_t blockDim,
-                                                                          void *argsInfo, void *smDesc, void *stm,
-                                                                          uint32_t flags, const void *cfgInfo)
+RUNTIME_HOOK_DEFINE(rtKernelLaunchWithFlagV2, const void *stubFunc, uint32_t blockDim, void *argsInfo, void *smDesc,
+                    void *stm, uint32_t flags, const void *cfgInfo)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtKernelLaunchWithFlagV2 stub=%p blockDim %u", stubFunc, blockDim);
@@ -384,13 +352,8 @@ __attribute__((visibility("default"))) rtError_t rtKernelLaunchWithFlagV2(const 
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtVectorCoreKernelLaunchWithHandle (explicitly vector core)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtVectorCoreKernelLaunchWithHandle(void *hdl, const uint64_t tilingKey,
-                                                                                    uint32_t blockDim, void *argsInfo,
-                                                                                    void *smDesc, void *stm,
-                                                                                    const void *cfgInfo)
+RUNTIME_HOOK_DEFINE(rtVectorCoreKernelLaunchWithHandle, void *hdl, const uint64_t tilingKey, uint32_t blockDim,
+                    void *argsInfo, void *smDesc, void *stm, const void *cfgInfo)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtVectorCoreKernelLaunchWithHandle tilingKey=%lu blockDim %u -> %u", (unsigned long)tilingKey, blockDim);
@@ -401,12 +364,8 @@ __attribute__((visibility("default"))) rtError_t rtVectorCoreKernelLaunchWithHan
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtVectorCoreKernelLaunch (explicitly vector core)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtVectorCoreKernelLaunch(const void *stubFunc, uint32_t blockDim,
-                                                                          void *argsInfo, void *smDesc, void *stm,
-                                                                          uint32_t flags, const void *cfgInfo)
+RUNTIME_HOOK_DEFINE(rtVectorCoreKernelLaunch, const void *stubFunc, uint32_t blockDim, void *argsInfo, void *smDesc,
+                    void *stm, uint32_t flags, const void *cfgInfo)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtVectorCoreKernelLaunch stub=%p blockDim %u", stubFunc, blockDim);
@@ -417,12 +376,7 @@ __attribute__((visibility("default"))) rtError_t rtVectorCoreKernelLaunch(const 
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtKernelLaunchEx (framework launch, blockDim embedded in args blob)
- * Only observed/passed through; blockDim is not a direct parameter.
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtKernelLaunchEx(void *args, uint32_t argsSize, uint32_t flags,
-                                                                  void *stm)
+RUNTIME_HOOK_DEFINE(rtKernelLaunchEx, void *args, uint32_t argsSize, uint32_t flags, void *stm)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtKernelLaunchEx args=%p argsSize=%u flags=%u", args, argsSize, flags);
@@ -433,12 +387,7 @@ __attribute__((visibility("default"))) rtError_t rtKernelLaunchEx(void *args, ui
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtKernelLaunchFwk (framework launch, opName + args blob)
- * Only observed/passed through; blockDim is not a direct parameter.
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtKernelLaunchFwk(const char *opName, void *args, uint32_t argsSize,
-                                                                   uint32_t flags, void *stm)
+RUNTIME_HOOK_DEFINE(rtKernelLaunchFwk, const char *opName, void *args, uint32_t argsSize, uint32_t flags, void *stm)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtKernelLaunchFwk op=%s args=%p argsSize=%u flags=%u", opName ? opName : "(null)", args, argsSize,
@@ -450,11 +399,7 @@ __attribute__((visibility("default"))) rtError_t rtKernelLaunchFwk(const char *o
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtLaunchKernelByFuncHandle (funcHandle-based, explicit numBlocks)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtLaunchKernelByFuncHandle(void *funcHandle, uint32_t numBlocks,
-                                                                            void *argsHandle, void *stm)
+RUNTIME_HOOK_DEFINE(rtLaunchKernelByFuncHandle, void *funcHandle, uint32_t numBlocks, void *argsHandle, void *stm)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtLaunchKernelByFuncHandle numBlocks %u", numBlocks);
@@ -465,12 +410,8 @@ __attribute__((visibility("default"))) rtError_t rtLaunchKernelByFuncHandle(void
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtLaunchKernelByFuncHandleV2 (funcHandle-based, explicit numBlocks)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtLaunchKernelByFuncHandleV2(void *funcHandle, uint32_t numBlocks,
-                                                                              void *argsHandle, void *stm,
-                                                                              const void *cfgInfo)
+RUNTIME_HOOK_DEFINE(rtLaunchKernelByFuncHandleV2, void *funcHandle, uint32_t numBlocks, void *argsHandle, void *stm,
+                    const void *cfgInfo)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtLaunchKernelByFuncHandleV2 numBlocks %u", numBlocks);
@@ -481,12 +422,8 @@ __attribute__((visibility("default"))) rtError_t rtLaunchKernelByFuncHandleV2(vo
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtLaunchKernelByFuncHandleV3 (funcHandle-based, explicit numBlocks)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtLaunchKernelByFuncHandleV3(void *funcHandle, uint32_t numBlocks,
-                                                                              const void *argsInfo, void *stm,
-                                                                              const void *cfgInfo)
+RUNTIME_HOOK_DEFINE(rtLaunchKernelByFuncHandleV3, void *funcHandle, uint32_t numBlocks, const void *argsInfo, void *stm,
+                    const void *cfgInfo)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtLaunchKernelByFuncHandleV3 numBlocks %u", numBlocks);
@@ -497,12 +434,8 @@ __attribute__((visibility("default"))) rtError_t rtLaunchKernelByFuncHandleV3(vo
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtsLaunchKernelWithDevArgs (funcHandle-based, explicit numBlocks + dev args)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtsLaunchKernelWithDevArgs(void *funcHandle, uint32_t numBlocks,
-                                                                            void *stm, void *cfg, const void *args,
-                                                                            uint32_t argsSize, void *reserve)
+RUNTIME_HOOK_DEFINE(rtsLaunchKernelWithDevArgs, void *funcHandle, uint32_t numBlocks, void *stm, void *cfg,
+                    const void *args, uint32_t argsSize, void *reserve)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtsLaunchKernelWithDevArgs numBlocks %u", numBlocks);
@@ -513,12 +446,8 @@ __attribute__((visibility("default"))) rtError_t rtsLaunchKernelWithDevArgs(void
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtsLaunchKernelWithConfig (funcHandle-based, explicit numBlocks + args handle)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtsLaunchKernelWithConfig(void *funcHandle, uint32_t numBlocks,
-                                                                           void *stm, void *cfg, void *argsHandle,
-                                                                           void *reserve)
+RUNTIME_HOOK_DEFINE(rtsLaunchKernelWithConfig, void *funcHandle, uint32_t numBlocks, void *stm, void *cfg,
+                    void *argsHandle, void *reserve)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtsLaunchKernelWithConfig numBlocks %u", numBlocks);
@@ -529,13 +458,8 @@ __attribute__((visibility("default"))) rtError_t rtsLaunchKernelWithConfig(void 
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtsLaunchKernelWithHostArgs (funcHandle-based, explicit numBlocks + host args)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtsLaunchKernelWithHostArgs(void *funcHandle, uint32_t numBlocks,
-                                                                             void *stm, void *cfg, void *hostArgs,
-                                                                             uint32_t argsSize, void *placeHolderArray,
-                                                                             uint32_t placeHolderNum)
+RUNTIME_HOOK_DEFINE(rtsLaunchKernelWithHostArgs, void *funcHandle, uint32_t numBlocks, void *stm, void *cfg,
+                    void *hostArgs, uint32_t argsSize, void *placeHolderArray, uint32_t placeHolderNum)
 {
     mcs_before_kernel_launch();
 
@@ -553,11 +477,7 @@ __attribute__((visibility("default"))) rtError_t rtsLaunchKernelWithHostArgs(voi
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtLaunchKernelWithArgsArray (function + explicit numBlocks + args array)
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtLaunchKernelWithArgsArray(void *func, uint32_t numBlocks, void *stm,
-                                                                             void *cfg, void **args)
+RUNTIME_HOOK_DEFINE(rtLaunchKernelWithArgsArray, void *func, uint32_t numBlocks, void *stm, void *cfg, void **args)
 {
     mcs_before_kernel_launch();
     LOG_DEBUG("rtLaunchKernelWithArgsArray numBlocks %u", numBlocks);
@@ -568,13 +488,7 @@ __attribute__((visibility("default"))) rtError_t rtLaunchKernelWithArgsArray(voi
     return -1;
 }
 
-/* ---------------------------------------------------------------------------
- * rtsGetResInCurrentThread (per-thread Cube/Vector Core resource limit query)
- * Report the quota-limited counts instead of the physical core counts:
- *   RT_DEV_RES_CUBE_CORE   (=0) -> limited aicube
- *   RT_DEV_RES_VECTOR_CORE (=1) -> limited aivector
- * ------------------------------------------------------------------------- */
-__attribute__((visibility("default"))) rtError_t rtsGetResInCurrentThread(int32_t type, uint32_t *value)
+RUNTIME_HOOK_DEFINE(rtsGetResInCurrentThread, int32_t type, uint32_t *value)
 {
     load_rt_libraries();
 
