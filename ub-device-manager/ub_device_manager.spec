@@ -31,6 +31,8 @@ BuildArch:      aarch64
 Requires:       python3
 Requires:       sudo >= 1.9.10
 Requires:       dmidecode
+Requires:       libvirt
+Requires:       python3-libvirt
 Requires:       python3-fastapi >= 0.115
 Requires:       python3-uvicorn >= 0.30
 Requires:       python3-pydantic >= 2.7
