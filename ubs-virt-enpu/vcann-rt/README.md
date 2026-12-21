@@ -85,9 +85,10 @@
 主机侧通过`npu-smi`工具开启容器共享模式，可支持多个容器挂载同一设备。若设备未开启容器共享模式，则只能挂载到单个容器。若配合MindCluster使用，要求整节点开启容器共享模式。
 
 ```shell
-# Atlas A2 / A3 推理系列产品，Atlas 300I Duo 加速卡产品：设置容器共享模式
+# Ascend 910B/910C 芯片、Atlas 300I Duo 加速卡产品：设置容器共享模式
 npu-smi set -t device-share -i ${id} -c ${chip_id} -d ${value}
-# Atlas 350 加速卡产品，Atlas 850E Server 产品：设置容器共享模式
+
+# Ascend 950PR/950DT 芯片、Atlas 350 加速卡产品、Atlas 850E Server 产品：设置容器共享模式
 npu-smi set -t device-share -i ${id} -d ${value}
 
 # 查询设备容器共享模式
