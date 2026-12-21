@@ -896,9 +896,19 @@ void *vnpu_scheduler_thread(void *arg)
             atomic_load(&g_vnpu_sched_context->owner) == g_vnpu_id) {
             uint64_t refund = launch_budget_refund_turn(epoch, siblings_complete);
             atomic_fetch_add(&g_vnpu_sched_context->vnpu_cur_timeslice[g_vnpu_id], refund);
-            LOG_DEBUG("[LAUNCH-BUDGET] finish vnpu=%u turn=%u epoch=%llu refund_ns=%llu failed=%d drain_launches=%llu",
+            uint64_t window_start = atomic_load(&budget->start_ns);
+            uint64_t window_stop = atomic_load(&budget->stop_ns);
+            int64_t current_balance = (int64_t)atomic_load(&g_vnpu_sched_context->vnpu_cur_timeslice[g_vnpu_id]);
+            LOG_DEBUG("[LAUNCH-BUDGET] finish vnpu=%u turn=%u epoch=%llu refund_ns=%llu failed=%d "
+                      "drain_launches=%llu budget=%llu count=%llu alpha=%llu yield=%d elapsed_us=%llu "
+                      "ts_us=%llu cur_ts_us=%lld",
                       g_vnpu_id, turn_id, (unsigned long long)epoch, (unsigned long long)refund,
-                      atomic_load(&budget->failed), (unsigned long long)atomic_load(&budget->drain_launches));
+                      atomic_load(&budget->failed), (unsigned long long)atomic_load(&budget->drain_launches),
+                      (unsigned long long)atomic_load(&budget->launch_budget),
+                      (unsigned long long)atomic_load(&budget->launch_count),
+                      (unsigned long long)atomic_load(&budget->alpha_per_mille), atomic_load(&budget->yield_requested),
+                      (unsigned long long)(window_stop > window_start ? (window_stop - window_start) / NS_PER_US : 0),
+                      (unsigned long long)(timeslice / NS_PER_US), (long long)(current_balance / (int64_t)NS_PER_US));
             // Keep the original debt accounting: charge the maximum sibling drain once per turn.
             if (timeslice > 0) {
                 uint64_t debt = atomic_load(&g_vnpu_sched_context->vnpu_turn_max_sync[g_vnpu_id]);

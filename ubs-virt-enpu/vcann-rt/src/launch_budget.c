@@ -185,6 +185,14 @@ void launch_budget_prepare_turn(uint8_t turn_id, uint64_t timeslice_ns, int32_t 
         launch_budget_attach_turn();
     }
 
+#if defined(ENPU_LAUNCH_BUDGET_DISABLED)
+    /* OFF build: preserve time-slice scheduling without quantity-budget admission. */
+    atomic_store(&g_state->launch_budget, 0);
+    atomic_store(&g_state->duration_ns, 0);
+    atomic_store(&g_state->duration_fallback, false);
+    return;
+#endif
+
     if ((sched_policy != SCHED_POLICY_FIXED_SHARE && sched_policy != SCHED_POLICY_ELASTIC) || timeslice_ns == 0) {
         atomic_store(&g_state->launch_budget, 0);
         atomic_store(&g_state->duration_ns, 0);
@@ -194,6 +202,13 @@ void launch_budget_prepare_turn(uint8_t turn_id, uint64_t timeslice_ns, int32_t 
 
     bool duration_fallback = false;
     uint64_t budget = launch_budget_calculate(timeslice_ns, avg_duration_ns, &duration_fallback);
+    if (duration_fallback) {
+        /* Without a usable duration estimate, a tiny budget can repeatedly yield and accumulate refunds. */
+        atomic_store(&g_state->launch_budget, 0);
+        atomic_store(&g_state->duration_ns, 0);
+        atomic_store(&g_state->duration_fallback, true);
+        return;
+    }
     uint64_t alpha_per_mille = atomic_load(&g_state->alpha_per_mille);
     if (alpha_per_mille < LAUNCH_BUDGET_ALPHA_MIN) {
         /* A fresh (zero) state starts neutral; stale sub-minimum values are clamped. */
@@ -317,7 +332,9 @@ void launch_budget_apply_feedback(uint8_t turn_id, uint64_t elapsed_ns, bool dra
 
     uint64_t count = atomic_load(&g_state->launch_count);
     uint64_t duration_ns = atomic_load(&g_state->duration_ns);
-    if (count == 0 || duration_ns == 0) {
+    uint64_t budget = atomic_load(&g_state->launch_budget);
+    if (count == 0 || duration_ns == 0 || budget == 0 || count * 2 < budget) {
+        /* Under-submission (idle/host stall) is not evidence that the budget is too high. */
         return;
     }
 
