@@ -33,12 +33,12 @@
 #define MCS_DIR_MODE (S_IRWXU | S_IRGRP | S_IXGRP)
 #define MCS_LOCK_FILE_MODE (S_IRUSR | S_IWUSR)
 
-#define COMMON_CHECK_COND_RETURN(cond, rt, fmt, ...)             \
-    do {                                                         \
-        if (cond) {                                              \
-            fprintf(stderr, "COMMON: " fmt "\n", ##__VA_ARGS__); \
-            return rt;                                           \
-        }                                                        \
+#define COMMON_CHECK_COND_RETURN(cond, rt, fmt, ...) \
+    do {                                             \
+        if (cond) {                                  \
+            LOG_ERROR(fmt, ##__VA_ARGS__);           \
+            return rt;                               \
+        }                                            \
     } while (0)
 
 typedef struct {
@@ -184,14 +184,14 @@ int guard_memory(size_t requested)
 {
     mcs_file_lock_t lock = mcs_file_lock_create();
     if (!lock.held) {
-        fprintf(stderr, "COMMON: Guard memory failed to create file lock.\n");
+        LOG_ERROR("Guard memory failed to create file lock.");
         return ACL_ERROR_FAILURE;
     }
 
     bool allowed = memory_check(requested);
     mcs_file_lock_destroy(&lock);
     if (!allowed) {
-        fprintf(stderr, "COMMON: Guard memory out of memory error for requested:%zu\n", requested);
+        LOG_ERROR("Guard memory out of memory error for requested:%zu", requested);
         return ACL_ERROR_STORAGE_OVER_LIMIT;
     }
     return 0;
