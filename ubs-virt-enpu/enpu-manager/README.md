@@ -74,7 +74,7 @@ sudo dnf install cmake gcc gcc-c++ cjson-devel libboundscheck rpm-build
 bash deploy/build_rpm.sh
 ```
 
-该脚本在 Git 工作区中归档 `enpu-manager`、`vcann-rt` 和 `common`，依次编译 `core`、`standalone` 和 `vcann-rt`，并将产物打进同一个 RPM。需要自定义部署路径时，请参见[自定义打包路径](#package-paths)。
+该脚本在 Git 工作区中归档 `enpu-manager`、`vcann-rt` 和 `common`，依次编译 `core`、`standalone` 和 `vcann-rt`，并将产物打进同一个 RPM。如需自定义部署 CANN 和 Driver 路径时，请参见[环境变量汇总](#环境变量汇总)。
 
 产物：`rpmbuild/RPMS/<arch>/enpu-manager-<version>-<release>.<arch>.rpm`。
 
@@ -113,7 +113,7 @@ bash make_build.sh
 | 包内文件 | 安装位置 | 权限 |
 |:---|:---|:---|
 | `enpu-manager`、`enpu-cli` | `/opt/enpu/enpu-manager/bin/` | 沿用编译产物权限（当前为 0755） |
-| `libenpu_manager.so.1.0.0` | `/opt/enpu/enpu-manager/lib/` | 沿用编译产物权限（当前为 0500） |
+| `libenpu_manager.so.1.0.0` | `/opt/enpu/enpu-manager/lib/` | 沿用编译产物权限（当前为 0755） |
 | `libenpu_manager.so.1`（软链接） | `/opt/enpu/enpu-manager/lib/` | 显示为 0777，实际访问按目标文件权限检查 |
 | `enpu-manager.conf` | `/etc/enpu/` | 0400 |
 | `enpu-manager.service` | `/usr/lib/systemd/system/` | 0400 |
@@ -121,7 +121,7 @@ bash make_build.sh
 | `enpu-monitor` | `/opt/enpu/vcann-rt/tools/` | 沿用编译产物权限（当前为 0500） |
 | 状态 / 日志目录 | `/var/lib/enpu-manager/`、`/var/log/enpu-manager/` | 0700 |
 
-RPM 中的 `libvruntime.so` 归 `root:root` 所有。按当前构建权限，非 root 用户无法直接预加载这份库；开发调试可使用下文的手动安装方式为业务用户提供可读的库。可用 `rpm -qplv ./enpu-manager-1.0.0-1.aarch64.rpm` 核对实际 RPM 中各文件的权限。
+RPM 中的 `libvruntime.so` 归 `root:root` 所有。按当前构建权限，非 root 用户无法直接预加载这份库；开发调试可使用下文的手动安装方式为业务用户提供可读的库。可用 `rpm -qplv rpmbuild/RPMS/<arch>/enpu-manager-*.rpm` 核对实际 RPM 中各文件的权限。
 
 RPM 安装的 systemd 服务通过 `LD_LIBRARY_PATH` 加载 `/opt/enpu/enpu-manager/lib` 中的核心库。
 
@@ -133,7 +133,7 @@ sudo rpm -ivh rpmbuild/RPMS/<arch>/enpu-manager-*.rpm
 
 RPM 安装会部署上表中的文件，并通过 `%systemd_post` 和 `ldconfig` 处理服务注册和库缓存。部署环境与包内路径一致时，无需手动设置 `LD_LIBRARY_PATH`。如需选择其他版本，请参见[指定 CANN 运行时版本](#select-cann-runtime)。
 
-离线安装时，如果依赖已经装齐，可以执行 `sudo dnf --disablerepo='*' install ./enpu-manager-1.0.0-1.aarch64.rpm`，文件名按实际包修改。该选项仅对本次命令生效，可避免等待软件源刷新。
+离线安装时，如果依赖已经装齐，可以执行 `sudo dnf --disablerepo='*' install rpmbuild/RPMS/<arch>/enpu-manager-*.rpm`，文件名按实际包修改。该选项仅对本次命令生效，可避免等待软件源刷新。
 
 如需从源码自行打包，请参见[构建一体化 RPM 包](#编译)。
 
@@ -147,7 +147,7 @@ sudo dnf upgrade rpmbuild/RPMS/<arch>/enpu-manager-1.0.0-2.aarch64.rpm
 sudo rpm -Uvh rpmbuild/RPMS/<arch>/enpu-manager-1.0.0-2.aarch64.rpm
 ```
 
-需要覆盖安装同版本号的本地包时，执行 `sudo rpm -Uvh --replacepkgs ./enpu-manager-1.0.0-1.aarch64.rpm`。升级时，RPM 会尝试重启原本正在运行的服务。对于单独挂载 `libvruntime.so` 文件的容器，升级后重新创建容器再启动业务，以便加载与宿主机 manager 同版本的 RT。
+需要覆盖安装同版本号的本地包时，执行 `sudo rpm -Uvh --replacepkgs rpmbuild/RPMS/<arch>/enpu-manager-1.0.0-1.aarch64.rpm`。升级时，RPM 会尝试重启原本正在运行的服务。对于单独挂载 `libvruntime.so` 文件的容器，升级后重新创建容器再启动业务，以便加载与宿主机 manager 同版本的 RT。
 
 主配置 `/etc/enpu/enpu-manager.conf` 使用 `%config(noreplace)`。如果现场配置修改过，且新版默认配置与旧版默认配置、现场配置都不同，RPM 会保留现场配置，把新版默认配置写到 `/etc/enpu/enpu-manager.conf.rpmnew`。服务仍读取正式配置，可对比后按需合并新配置项。
 
@@ -235,7 +235,9 @@ sudo install -D -m 0500 ../vcann-rt/build/enpu-monitor /opt/enpu/vcann-rt/tools/
 
 vCANN-RT 配置根目录固定为 `/etc/enpu`，状态持久化目录固定为 `/var/lib/enpu-manager`，不接受配置文件或环境变量覆盖。生成的配置和 checkpoint 分别位于 `/etc/enpu/vcann-rt/allocations/<allocation_id>/npu_info.config` 和 `/var/lib/enpu-manager/checkpoint.json`。配置文件包含未知字段时，enpu-manager 会报告字段名和行号并拒绝启动。
 
-**节点级 swap buffer 大小**自动计算为 `Σ (1 + oversub_ratio[phy_id]) × die_hbm_total[phy_id]`。启动时若该值超过宿主机 `/proc/meminfo` 的 `MemFree` 字段，enpu-manager 会拒绝启动并在日志中提示 `configured oversub-ratio too large`，需调小 `oversub-ratio` 后重试。
+**节点级 swap buffer 总容量**为各启用超分的卡的换出池容量之和。仅对实际存在且 `oversub-ratio > 0` 的卡计算，每张卡的池容量为 `(1 + oversub_ratio[phy_id]) × die_hbm_total[phy_id]`。比例为 `0` 的卡不创建换出池，也不计入总容量。
+
+启动时，若总容量超过宿主机 `/proc/meminfo` 中的 `MemFree`，enpu-manager 会拒绝启动并记录 `configured oversub-ratio too large`。此时需调小 `oversub-ratio` 后重试。
 
 **表 5 分配策略对比**
 
@@ -668,7 +670,7 @@ curl --unix-socket /run/enpu/enpu-manager.sock -X POST http://localhost/api/v1/c
 | 字段 | 类型 | 必填 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `allocation_id` | string | 否 | 未传时由 manager 生成；传入时检查重复，已有分配返回 409，不比较其他参数。 |
-| `aicore_quota` | int | 普通优先级必填 | 普通优先级范围 1~100；策略 `1`/`2` 下用于 AICore 配额限制，策略 `3` 下仍需填写但不用于限制算力。高优先级可省略，实际使用 0。 |
+| `aicore_quota` | int | 普通优先级必填 | 普通优先级范围 1~100；策略 `1`/`2` 下用于 AI Core 配额限制，策略 `3` 下仍需填写但不用于限制算力。高优先级可省略，实际使用 0。 |
 | `hbm_quota` | int | 与 `hbm_request` 二选一必填 | HBM Request（保底预留），单位 MB，必须大于 0。 |
 | `hbm_limit` | int | 否 | HBM Limit（硬上限），单位 MB。未填时默认等于最终 HBM Request。 |
 | `sched_policy` | int | 普通优先级必填 | 调度策略：`1`=fixed-share，`2`=elastic，`3`=best-effort；高优先级可省略，实际使用 `3`。 |

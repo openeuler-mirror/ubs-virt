@@ -161,7 +161,7 @@ bash build.sh test -- --gtest_filter="TestClusterSched.testUpdateDomainInfo1"
 在 `test/vasd`目录下新建 `api`目录，并创建`CMakeLists.txt`文件，在`CMakeLists.txt`文件中加入如下内容：
 
 ```cmake
-add_ut(api)
+add_ut(ubse_log)
 ```
 
 在 `test`目录下`CMakeLists.txt`文件中添加如下内容：

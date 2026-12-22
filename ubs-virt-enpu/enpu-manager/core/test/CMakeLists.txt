@@ -7,3 +7,4 @@ foreach(name allocation_registry config_manager enpu_config swap_order shm_recov
     add_test(NAME ${name}_test COMMAND ${name}_test)
 endforeach()
 target_link_libraries(shm_recovery_test PRIVATE dl pthread rt)
+target_link_libraries(enpu_config_test PRIVATE pthread)

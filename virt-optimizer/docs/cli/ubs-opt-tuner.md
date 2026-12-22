@@ -8,7 +8,7 @@ ubs-opt-tuner start
 
 > [!NOTE] 说明
 >
-> 将虚拟机采集的性能数据文件拷贝至物理机的 /var/ubs-opt/data/ 路径后，执行该命令，ubs-optimizer将分析数据并给出可配置优化项表格。
+> 将虚拟机性能数据拷贝到物理机对应路径后，执行该命令，ubs-optimizer会给出可配置优化项表格。
 
 ## 示例
 

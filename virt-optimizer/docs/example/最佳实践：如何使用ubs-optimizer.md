@@ -90,7 +90,7 @@
 
       > [!NOTE] 说明
       >
-      > - 尽可能将[配置参数说明](#table1)中的{system.ipi_collector，system.sched_collector，system.numa_collector}全部启用，错误的数据会导致调优项判断异常。
+      > - 尽可能将[eBPF指标采集配置说明表](#table1)中的{system.ipi_collector，system.sched_collector，system.numa_collector}全部启用，错误的数据会导致调优项判断异常。
       > - 虚拟机和物理机的正常通信要求配置免密和主机名解析。
       
    c. 保存配置文件。

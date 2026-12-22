@@ -85,9 +85,10 @@
 主机侧通过`npu-smi`工具开启容器共享模式，可支持多个容器挂载同一设备。若设备未开启容器共享模式，则只能挂载到单个容器。若配合MindCluster使用，要求整节点开启容器共享模式。
 
 ```shell
-# Atlas A2 / A3 推理系列产品，Atlas 300I Duo 加速卡产品：设置容器共享模式
+# Ascend 910B/910C 芯片、Atlas 300I Duo 加速卡产品：设置容器共享模式
 npu-smi set -t device-share -i ${id} -c ${chip_id} -d ${value}
-# Atlas 350 加速卡产品，Atlas 850E Server 产品：设置容器共享模式
+
+# Ascend 950PR/950DT 芯片、Atlas 350 加速卡产品、Atlas 850E Server 产品：设置容器共享模式
 npu-smi set -t device-share -i ${id} -d ${value}
 
 # 查询设备容器共享模式
@@ -256,9 +257,9 @@ vCANN-RT支持两种方式启动业务容器：
 
 #### 方式一：基于Kubernetes编排系统部署
 
-用户通过k8s YAML文件，在申请容器时声明所需的vNPU算力资源百分比和显存资源数量。k8s会将容器调度到资源充足的节点，并将算力和显存资源配额等信息以配置文件挂载到容器内。同时，k8s会将vCANN-RT的包挂载到容器，容器内即可使能vCANN-RT软切分能力。
+用户通过k8s yaml文件，在申请容器时声明所需的vNPU算力资源百分比和显存资源数量。k8s会将容器调度到资源充足的节点，并将算力和显存资源配额等信息以配置文件挂载到容器内。同时，k8s会将vCANN-RT的包挂载到容器，容器内即可使能vCANN-RT软切分能力。
 
-对于Atlas A2 / A3 推理系列产品，YAML配置文件的格式可参考如下示例文件vnpu-base.yaml：
+对于Atlas A2 / A3 推理系列产品，yaml配置文件的格式可参考如下示例文件vnpu-base.yaml：
 
 ```yaml
   apiVersion: mindxdl.gitee.com/v1
@@ -460,7 +461,7 @@ vCANN-RT支持两种方式启动业务容器：
 可根据实际业务进行参数配置：
 
 - metadata:
-    - name: 容器名,建议与YAML文件名一致。
+    - name: 容器名,建议与yaml文件名一致。
     - namespace: 命名空间。
     - labels:
         - huawei.com/scheduler.softShareDev.aicoreQuota: 算力aicore配额（需配置为整数），单位：%
@@ -486,7 +487,7 @@ vCANN-RT支持两种方式启动业务容器：
         - hostPath:
             - path: ${preload_path}/ld.so.preload # [步骤1](#step1)中创建的ld.so.preload文件路径。
 
-对于Atlas 350 加速卡产品和Atlas 850E Server 产品，YAML配置文件的格式需要做以下修改：
+对于Atlas 350 加速卡产品和Atlas 850E Server 产品，yaml配置文件的格式需要做以下修改：
 
 1. 删除910b相关配置：ring-controller.atlas: ascend-910b 及 accelerator-type: module-910b-8
 
@@ -512,7 +513,7 @@ vCANN-RT支持两种方式启动业务容器：
 |弹性模式（elastic）| 由于固定配额模式可能出现NPU资源浪费，在此模式下，在各vNPU按配比执行时间片的基础上，为提高卡资源利用率，优化了调度逻辑。<br> a. 最后一个vNPU时间片消耗完，马上将NPU使用权释放给下一个vNPU，跳过睡眠逻辑。<br> b. 在某vNPU上无任务运行，则直接跳过未消耗完的时间片，切换至另一个vNPU。<br> c. 时间片借用机制：正在执行的vNPU在识别到卡资源空闲的情况下，允许其他vNPU借用该时间片内浪费的资源，使卡上资源不被浪费，进而提升整卡利用率。|
 |争抢模式（best-effort）|vNPU之间自行争抢NPU资源，该模式的资源利用率最高，但无法保证vNPU的QoS。|
 
-使用YAML文件拉起容器：
+使用yaml文件拉起容器：
 
 ```shell
 kubectl apply -f ${container_name.yaml}
