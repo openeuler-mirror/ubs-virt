@@ -10,23 +10,23 @@
 
 1. 使用ubs-optimizer服务及功能前需确定环境为虚拟化智算场景且满足ubs-optimizer环境要求：
 
-    - 推荐使用 openEuler 24.03 LTS SP4，支持 `x86_64` 和 `aarch64` 架构。
-    - 判断是否为虚拟机智算场景，具体可参考[性能优化方法](../optimize_operations/性能优化方法.md)中的应用场景。
-    - 判断是否为满足ubs-optimizer环境要求，具体可参考[部署说明](../build_install/部署说明.md)中的应用场景。
+    - 推荐使用openEuler 24.03 LTS SP4，支持 `x86_64` 和 `aarch64` 架构。
+    - 判断是否为虚拟化智算场景，具体可参考[性能优化方法](../optimize_operations/性能优化方法.md)中的应用场景。
+    - 判断是否满足ubs-optimizer环境要求，具体可参考[部署说明](../build_install/部署说明.md)中的应用场景。
 
 2. 使用ubs-optimizer服务及功能前需完成ubs-optimizer的环境准备与安装准备，参考[部署说明](../build_install/部署说明.md)中的软件安装。
 
 ## ubs-optimizer业务部署与启动
 
-1. 获取ubs-optimizer最新的rpm包，并安装到系统。
+1. 获取ubs-optimizer最新的RPM包，并安装到系统。
 
-    - aarch64 架构
+    - aarch64架构
       
       ```bash
       rpm -ivh ubs-optimizer-0.1.0-k5.1-aarch64.rpm
       ```
 
-    - x86_64 架构
+    - x86_64架构
 
       ```bash
       rpm -ivh ubs-optimizer-0.1.0-k5.1-x86_64.rpm
@@ -34,7 +34,7 @@
 
     预期输出示例如下：
 
-    ```shell
+    ```output
     [root@localhost ljj]# rpm -ivh ubs-optimizer-0.1.0-k5.1-aarch64.rpm
     Verifying...                          ################################# [100%]
     Preparing...                          ################################# [100%]
@@ -54,7 +54,7 @@
 
 1. 配置config.json文件。
 
-   a. 编辑"/use/local/sbin/ubs-optimizer/config.json"文件。
+   a. 编辑“/usr/local/sbin/ubs-optimizer/config.json”文件。
     
       ```bash
       vi /usr/local/sbin/ubs-optimizer/config.json
@@ -90,7 +90,7 @@
 
       > [!NOTE] 说明
       >
-      > - 尽可能将表eBPF指标采集配置说明中的{system.ipi_collector，system.sched_collector，system.numa_collector}全部启用，错误的数据会导致调优项判断异常。
+      > - 尽可能将[配置参数说明](#table1)中的{system.ipi_collector，system.sched_collector，system.numa_collector}全部启用，错误的数据会导致调优项判断异常。
       > - 虚拟机和物理机的正常通信要求配置免密和主机名解析。
       
    c. 保存配置文件。
@@ -111,13 +111,13 @@
 
     ![img.png](../images/image-20253105.png "性能数据示例")
 
-5. 在host上启动性能优化器。
+5. 在宿主机上启动性能优化器。
 
     ```bash
     ubs-opt-tuner start
     ```
 
-UBS Optimizer会对虚拟机的性能数据进行分析，并列出可执行的优化项，用户可选择需要的优化项，参考[性能优化方法](../optimize_operations/性能优化方法.md)，手动配置优化。
+ubs-optimizer会对虚拟机的性能数据进行分析，并列出可执行的优化项，用户可选择需要的优化项，参考[性能优化方法](../optimize_operations/性能优化方法.md)，手动配置优化。
 
 ## 示例
 
@@ -131,7 +131,7 @@ UBS Optimizer会对虚拟机的性能数据进行分析，并列出可执行的�
     ubs-opt-tuner start
     ```
 
-    ubs-optimizer分析虚拟机的性能数据后，会给出优化建议。如下图所示：
+    ubs-optimizer分析虚拟机的性能数据后，会给出优化建议。性能数据分析示例图如下所示：
 
     ![img.png](../images/image-20253102.png "性能数据分析示例")
 
@@ -139,7 +139,7 @@ UBS Optimizer会对虚拟机的性能数据进行分析，并列出可执行的�
 
       [性能优化方法](../optimize_operations/性能优化方法.md)中，对应的优化项为GICv4.1以及HugePage 2M优化。
 
-5. 评估后，选择配置GICv4.1优化项，并手动配置GICv4.1 优化项，配置操作如下：
+5. 评估后，选择手动配置GICv4.1优化项，配置操作如下：
 
     a.修改宿主机的/etc/default/grub，在GRUB_CMDLINE_LINUX项的末尾加入以下参数：
 

@@ -200,7 +200,7 @@ cd ubs-virt/ub-device-manager
     /etc/ub_device_manager/ub_device_manager.toml
     ```
 
-2. 配置项说明见[配置文件说明](./configuration.md)。libvirt的 `auth_unix_rw = "none"` 应已按[安装并配置libvirt和qemu](#32-安装并配置libvirt和qemu)配置并重启生效；已有环境也需要检查，配置说明见[安装部署指导](./install.md#222-安装虚拟化组件)。
+2. 配置项说明见[配置文件说明](./configuration.md)。libvirt的 `auth_unix_rw = "none"` 应已按[安装并配置libvirt和QEMU](#32-安装并配置libvirt和QEMU)配置并重启生效；已有环境也需要检查，配置说明见[安装部署指导](./install.md#222-安装虚拟化组件)。
 
 3. 将 `ub-device-manager` 服务账户加入 `ubse` 组：
 
@@ -252,7 +252,7 @@ cd ubs-virt/ub-device-manager
 > NPU直通虚拟机前，需要确保宿主机的SMBIOS表的type 131信息符合要求。
 执行以下dmidecode命令，读取SMBIOS表中类型编号为131的记录。
 
-```text
+```bash
 dmidecode -t 131
 ```
 
@@ -324,7 +324,7 @@ OEM-specific Type
 
 2. 本例使用 `default` 网络。回显示例如下，表示该网络已启动并设置为自动启动：
 
-    ```text
+    ```output
     Name      State    Autostart   Persistent
     --------------------------------------------
     default   active   yes         yes
@@ -468,7 +468,7 @@ ubdmctl npu list
 > [!NOTE] 说明
 > `--upi` 为用户隔离标识，应按实际业务分配，取值范围为 `0x0001` ～ `0x0fff`。
 
-如需同时申请NPU配套的Hi1825智能网卡VFE（Virt Function Entity，虚拟功能实体），在创建命令中增加以下参数：
+如需同时申请NPU配套的Hi1825智能网卡VFE（Virtual Function Entity，虚拟功能实体），在创建命令中增加以下参数：
 
 ```text
 --need_nic true
@@ -506,7 +506,7 @@ ubdmctl npu list
 
 4. 如需使用SSH登录，应按实际环境配置虚拟机网络、SSH服务和认证方式。
 
-5. 虚拟机创建成功并不代表虚拟机内的NPU驱动已就绪。登录虚拟机后，还需要安装与服务器产品配套的HDK （Hardware Developer Kit，硬件开发工具包）驱动，并按配套说明验证NPU功能。
+5. 虚拟机创建成功并不代表虚拟机内的NPU驱动已就绪。登录虚拟机后，还需要安装与服务器产品配套的HDK（Hardware Developer Kit，硬件开发工具包）驱动，并按配套说明验证NPU功能。
 
 ## 8. 删除示例虚拟机
 

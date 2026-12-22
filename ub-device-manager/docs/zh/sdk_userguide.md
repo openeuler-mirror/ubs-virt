@@ -15,7 +15,7 @@ ub_device_manager.ub_dm_sdk
 | 接口 | 作用 |
 | --- | --- |
 | `get_host_npu_device()` | 查询本机NPU设备信息及绑定状态。 |
-| `bind_npu_device()` | 申请NPU对应的UB VFE（Virt Function Entity，虚拟功能实体），并绑定到bus instance。 |
+| `bind_npu_device()` | 申请NPU对应的UB VFE（Virtual Function Entity，虚拟功能实体），并绑定到bus instance。 |
 | `unbind_npu_device()` | 解绑指定bus instance下的相关UB设备。 |
 | `create_vm()` | 根据基础XML和设备需求，定义并启动虚拟机。 |
 | `delete_vm()` | 删除虚拟机，并解绑其关联的UB设备。 |
@@ -284,9 +284,9 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 > [!NOTE] 说明
 > 
 > - `preferred` 在亲和Socket属于集合 `S` 的候选中，不再按NPU的亲和NUMA是否属于集合 `N` 增加优先级。
-> 自动选卡时，各优先级内按UBSE（UB Service Core Engine）设备ID字符串升序选择。
-> 指定 `npu_ids` 时应省略 `affinity_policy`，按原有流程使用指定设备。
-> 省略 `affinity_policy` 或传入 `None` 时，不执行新增的内存亲和XML检查和拓扑读取，自动选卡仍按库存顺序进行。
+> - 自动选卡时，各优先级内按UBSE（UB Service Core Engine）设备ID字符串升序选择。
+> - 指定 `npu_ids` 时应省略 `affinity_policy`，按原有流程使用指定设备。
+> - 省略 `affinity_policy` 或传入 `None` 时，不执行新增的内存亲和XML检查和拓扑读取，自动选卡仍按库存顺序进行。
 
 **使用前提与约束**
 
@@ -309,11 +309,11 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 </numatune>
 ```
 
-**集合N的确定规则**
+**集合`N`的确定规则**
 
 上例允许虚拟机内存使用宿主NUMA 1、2，因此 `N={1,2}`。即使虚拟机内部没有配置NUMA划分，也可以这样绑定宿主NUMA。
 
-虚拟机内部也可以划分为多个NUMA节点，每个节点关联一部分虚拟机内存。虚拟机内部的NUMA编号和宿主NUMA编号要分开看。
+虚拟机内部也可以划分为多个NUMA节点，每个节点关联一部分虚拟机内存。虚拟机内部的NUMA编号和宿主NUMA编号要分开考虑。
 
 为这些节点分别配置内存绑定时，按以下规则确定 `N`：
 
@@ -335,7 +335,7 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 
 **错误码说明**
 
-- 400：亲和策略与 `npu_ids` 同传、缺少 `npu_count`，或XML的大页、内存绑定格式和模式不符合要求时返回400。
+- 400：亲和策略与 `npu_ids` 同时传入、缺少 `npu_count`，或XML的大页、内存绑定格式和模式不符合要求时返回400。
 - 422：参数类型、取值范围（如 `svlan` 越界）或策略枚举值不合法返回422。
 - 503：亲和拓扑读取失败返回503。
 - 545：符合策略的空闲NPU不足，或XML内存绑定引用了宿主不存在的NUMA时，当前返回545。此情况需要核对并修改XML中的宿主NUMA编号。

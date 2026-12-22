@@ -56,7 +56,7 @@ bash build_rpm.sh
 
 After a successful build, the terminal displays information similar to the following:
 
-```text
+```output
 ==== Build finished, RPM located at: ....../ubs-virt/ub-device-manager/output ====
 ```
 

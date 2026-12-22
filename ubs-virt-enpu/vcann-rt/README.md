@@ -20,7 +20,7 @@
 
 | 软件                | 版本                                                                        |
 |:---------------------|:-----------------------------------------------------------------------------|
-| CANN                | 8.5.0 、9.1.0                                                                  |
+| CANN                | 8.5.0、9.1.0                                                                  |
 | HDK                 | 25.5.0及以上版本                                                            |
 | （可选）Kubernetes  | 1.17.x~1.34.x，推荐使用1.19.x及以上版本。<br>（直接使用Docker部署则不需要）|
 | （可选）MindCluster | 26.0.0（直接使用Docker部署则不需要）|
@@ -122,7 +122,7 @@ npu-smi set -t device-share-cfg-recover -d ${value}
 |:---|:---|:---|
 |value|<ul>默认值：禁用<li>禁用(0)</li><li>使能(1)</li></ul>|容器共享持久化使能状态。|
 
-（可选）针对A3 推理系列产品，如采用下文提到的docker方式部署，则在主机侧需要通过`npu-smi`工具开启支持单Die通入容器的模式。
+（可选）针对A3 推理系列产品，如采用下文提到的Docker方式部署，则在主机侧需要通过`npu-smi`工具开启支持单Die通入容器的模式。
 
 ```shell
 npu-smi set -t multi-die-policy -d ${value}
@@ -136,7 +136,7 @@ npu-smi set -t multi-die-policy -d ${value}
 
 ### 虚拟化环境检测工具准备
 
-  用户需要保证业务容器`/usr/bin`目录内包含`systemd-detect-virt`命令行工具，该工具用于检测系统的运行环境是否为虚拟化环境和虚拟化方式。若容器内未安装systemd-detect-virt工具，软切分动态库在调用dcmi接口时会出现故障。
+  用户需要保证业务容器`/usr/bin`目录内包含`systemd-detect-virt`命令行工具，该工具用于检测系统的运行环境是否为虚拟化环境和虚拟化方式。若容器内未安装systemd-detect-virt工具，软切分动态库在调用DCMI接口时会出现故障。
 
 ## 源码获取
 
@@ -151,7 +151,7 @@ cd ubs-virt/ubs-virt-enpu/vcann-rt
 
 `vCANN-RT`源码的主要目录结构如下所示：
 
-```shell
+```text
 .
 ├── scripts   // 存放项目中编译构建使用的脚本文件
 ├── src       // 存放项目的功能实现源码，仅该目录参与构建出包
@@ -254,171 +254,89 @@ rpm -ql enpu-manager | grep vcann-rt
 
 vCANN-RT支持两种方式启动业务容器：
 
-#### 方式一：基于kubernetes编排系统部署
+#### 方式一：基于Kubernetes编排系统部署
 
-  用户通过k8s yaml文件，在申请容器时声明所需的vNPU算力资源百分比例和显存资源数量。k8s会将容器调度到资源充足的节点，并将算力和显存资源配额等信息以配置文件挂载到容器内。同时，k8s会将vCANN-RT的包挂载到容器，容器内即可使能vCANN-RT软切分能力。
+用户通过k8s YAML文件，在申请容器时声明所需的vNPU算力资源百分比和显存资源数量。k8s会将容器调度到资源充足的节点，并将算力和显存资源配额等信息以配置文件挂载到容器内。同时，k8s会将vCANN-RT的包挂载到容器，容器内即可使能vCANN-RT软切分能力。
 
-  对于Atlas A2 / A3 推理系列产品，yaml配置文件的格式可参考如下示例文件vnpu-base.yaml：
+对于Atlas A2 / A3 推理系列产品，YAML配置文件的格式可参考如下示例文件vnpu-base.yaml：
 
-  ```shell
-    apiVersion: mindxdl.gitee.com/v1
-    kind: AscendJob
-    metadata:
-        # 容器名, 建议与yaml文件名一致
-        name: vnpu-base 
-        # namespace
-        namespace: vnpu 
-        labels:
-            framework: pytorch
-            ring-controller.atlas: ascend-910b
-            fault-scheduling: "force"
-            fault-retry-times: "10"
-            # 算力aicore配额，单位：%
-            huawei.com/scheduler.softShareDev.aicoreQuota: "20" 
-            # 显存HBM配额，单位：MB
-            huawei.com/scheduler.softShareDev.hbmQuota: "60000" 
-            # 调度策略，默认弹性模式(elastic)，可选fixed-share，elastic，best-effort
-            huawei.com/scheduler.softShareDev.policy: "elastic" 
-        annotations:
-            # 集群调度组件的调度策略
-            huawei.com/schedule_policy: "chip1-softShareDev"
-    spec:
-        # work when enableGangScheduling is true
-        schedulerName: volcano 
-        runPolicy:
-            # work when enableGangScheduling is true
-            schedulingPolicy: 
-                # soft share dev tasks with multiple replicas are only supported for single-machine scenarios.
-                minAvailable: 2
-                queue: default
-        successPolicy: AllWorkers
-        replicaSpecs:
-            Master:
-                replicas: 1
-                restartPolicy: Never
-                template:
-                    metadata:
-                      labels:
-                        ring-controller.atlas: ascend-910b
-                    spec:
-                        automountServiceAccountToken: false
-                        nodeSelector:
-                            # 系统架构：huawei-arm / huawei-x86
-                            host-arch: huawei-arm
-                            # depend on your device model, 910bx8 is module-910b-8 ,910bx16 is module-910b-16
-                            accelerator-type: module-910b-8
-                        containers:
-                        # do not modify
-                        - name: ascend 
-                          # 镜像名称
-                          image: ${image_name} 
-                          imagePullPolicy: IfNotPresent
-                          env:
-                            # IP address of the physical node, which is used to identify the node where the pod is running
-                            - name: XDL_IP 
-                              valueFrom:
-                                fieldRef:
-                                    fieldPath: status.hostIP
-                          command:
-                            - /bin/bash
-                            - -c
-                          args: [ "sleep 3000000;" ]
-                          ports: 
-                            # default value containerPort: 2222 name: ascendjob-port if not set
-                            # determined by user
-                            - containerPort: 2222
-                              # do not modify 
-                              name: ascendjob-port 
-                          resources:
-                            requests:
-                                # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
-                                huawei.com/Ascend910: 20
-                            limits:
-                                # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
-                                huawei.com/Ascend910: 20
-                          volumeMounts:
-                          - name: sbin
-                            mountPath: /usr/local/sbin/
-                          - name: ascend-driver
-                            mountPath: /usr/local/Ascend/driver
-                          - name: dshm
-                            mountPath: /dev/shm
-                          - name: localtime
-                            mountPath: /etc/localtime
-                            # 软切分动态库路径
-                          - name: libpreload 
-                            mountPath: /opt/enpu/vcann-rt/lib/libvruntime.so
-                            # 监测工具路径
-                          - name: tools
-                            mountPath: /opt/enpu/vcann-rt/tools/enpu-monitor
-                            # preload配置文件路径
-                          - name: preload 
-                            mountPath: /etc/ld.so.preload
-                        volumes: 
-                        - name: sbin
-                          hostPath: 
-                            path: /usr/local/sbin/
-                        - name: ascend-driver
-                          hostPath:
-                            path: /usr/local/Ascend/driver
-                        - name: dshm
-                          emptyDir:
-                            medium: Memory
-                        - name: localtime
-                          hostPath:
-                            path: /etc/localtime
-                          # 软切分动态库路径
-                        - name: libpreload 
-                          hostPath:
-                            path: /opt/enpu/vcann-rt/lib/libvruntime.so
-                          # 监测工具路径
-                        - name: tools 
-                          hostPath:
-                            path: /opt/enpu/vcann-rt/tools/enpu-monitor
-                          # preload配置文件路径
-                        - name: preload 
-                          hostPath:
-                            path: ${preload_path}/ld.so.preload
-            Worker:
+```yaml
+  apiVersion: mindxdl.gitee.com/v1
+  kind: AscendJob
+  metadata:
+      # 容器名，建议与yaml文件名一致
+      name: vnpu-base 
+      # namespace
+      namespace: vnpu 
+      labels:
+          framework: pytorch
+          ring-controller.atlas: ascend-910b
+          fault-scheduling: "force"
+          fault-retry-times: "10"
+          # 算力aicore配额，单位：%
+          huawei.com/scheduler.softShareDev.aicoreQuota: "20" 
+          # 显存HBM配额，单位：MB
+          huawei.com/scheduler.softShareDev.hbmQuota: "60000" 
+          # 调度策略，默认弹性模式(elastic)，可选fixed-share，elastic，best-effort
+          huawei.com/scheduler.softShareDev.policy: "elastic" 
+      annotations:
+          # 集群调度组件的调度策略
+          huawei.com/schedule_policy: "chip1-softShareDev"
+  spec:
+      # work when enableGangScheduling is true
+      schedulerName: volcano 
+      runPolicy:
+          # work when enableGangScheduling is true
+          schedulingPolicy: 
+              # soft share dev tasks with multiple replicas are only supported for single-machine scenarios.
+              minAvailable: 2
+              queue: default
+      successPolicy: AllWorkers
+      replicaSpecs:
+          Master:
               replicas: 1
               restartPolicy: Never
               template:
-                metadata:
-                  labels:
-                    ring-controller.atlas: ascend-910b
-                spec:
-                  automountServiceAccountToken: false
-                  nodeSelector:
-                    # 系统架构：huawei-arm / huawei-x86
-                    host-arch: huawei-arm
-                    # depend on your device model, 910bx8 is module-910b-8 ,910bx16 is module-910b-16
-                    accelerator-type: module-910b-8 
-                  containers:
-                    # do not modify
-                    - name: ascend 
-                      image: ${image_name}
-                      imagePullPolicy: IfNotPresent
-                      env:
-                        - name: XDL_IP 
-                          valueFrom:
-                            fieldRef:
-                              fieldPath: status.hostIP
-                      command: 
-                        - /bin/bash
-                        - -c
-                      args: [ "sleep 3000000;" ]
-                      ports: 
-                        - containerPort: 2222
-                          # do not modify         
-                          name: ascendjob-port        
-                      resources:
-                        requests:
-                          # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
-                          huawei.com/Ascend910: 20 
-                        limits:
-                          # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
-                          huawei.com/Ascend910: 20 
-                      volumeMounts:
+                  metadata:
+                    labels:
+                      ring-controller.atlas: ascend-910b
+                  spec:
+                      automountServiceAccountToken: false
+                      nodeSelector:
+                          # 系统架构：huawei-arm / huawei-x86
+                          host-arch: huawei-arm
+                          # depend on your device model, 910bx8 is module-910b-8 ,910bx16 is module-910b-16
+                          accelerator-type: module-910b-8
+                      containers:
+                      # do not modify
+                      - name: ascend 
+                        # 镜像名称
+                        image: ${image_name} 
+                        imagePullPolicy: IfNotPresent
+                        env:
+                          # IP address of the physical node, which is used to identify the node where the pod is running
+                          - name: XDL_IP 
+                            valueFrom:
+                              fieldRef:
+                                  fieldPath: status.hostIP
+                        command:
+                          - /bin/bash
+                          - -c
+                        args: [ "sleep 3000000;" ]
+                        ports: 
+                          # default value containerPort: 2222 name: ascendjob-port if not set
+                          # determined by user
+                          - containerPort: 2222
+                            # do not modify 
+                            name: ascendjob-port 
+                        resources:
+                          requests:
+                              # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
+                              huawei.com/Ascend910: 20
+                          limits:
+                              # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
+                              huawei.com/Ascend910: 20
+                        volumeMounts:
                         - name: sbin
                           mountPath: /usr/local/sbin/
                         - name: ascend-driver
@@ -427,110 +345,192 @@ vCANN-RT支持两种方式启动业务容器：
                           mountPath: /dev/shm
                         - name: localtime
                           mountPath: /etc/localtime
+                          # 软切分动态库路径
                         - name: libpreload 
                           mountPath: /opt/enpu/vcann-rt/lib/libvruntime.so
+                          # 监测工具路径
                         - name: tools
                           mountPath: /opt/enpu/vcann-rt/tools/enpu-monitor
+                          # preload配置文件路径
                         - name: preload 
                           mountPath: /etc/ld.so.preload
-                  volumes:
-                    - name: sbin
-                      hostPath: 
-                        path: /usr/local/sbin/
-                    - name: ascend-driver
-                      hostPath:
-                        path: /usr/local/Ascend/driver
-                    - name: dshm
-                      emptyDir:
-                        medium: Memory
-                    - name: localtime
-                      hostPath:
-                        path: /etc/localtime
-                    - name: libpreload 
-                      hostPath:
-                        path: /opt/enpu/vcann-rt/lib/libvruntime.so
-                    - name: tools 
-                      hostPath:
-                        path: /opt/enpu/vcann-rt/tools/enpu-monitor
-                    - name: preload 
-                      hostPath:
-                        path: ${preload_path}/ld.so.preload
-  ```
+                      volumes: 
+                      - name: sbin
+                        hostPath: 
+                          path: /usr/local/sbin/
+                      - name: ascend-driver
+                        hostPath:
+                          path: /usr/local/Ascend/driver
+                      - name: dshm
+                        emptyDir:
+                          medium: Memory
+                      - name: localtime
+                        hostPath:
+                          path: /etc/localtime
+                        # 软切分动态库路径
+                      - name: libpreload 
+                        hostPath:
+                          path: /opt/enpu/vcann-rt/lib/libvruntime.so
+                        # 监测工具路径
+                      - name: tools 
+                        hostPath:
+                          path: /opt/enpu/vcann-rt/tools/enpu-monitor
+                        # preload配置文件路径
+                      - name: preload 
+                        hostPath:
+                          path: ${preload_path}/ld.so.preload
+          Worker:
+            replicas: 1
+            restartPolicy: Never
+            template:
+              metadata:
+                labels:
+                  ring-controller.atlas: ascend-910b
+              spec:
+                automountServiceAccountToken: false
+                nodeSelector:
+                  # 系统架构：huawei-arm / huawei-x86
+                  host-arch: huawei-arm
+                  # depend on your device model, 910bx8 is module-910b-8 ,910bx16 is module-910b-16
+                  accelerator-type: module-910b-8 
+                containers:
+                  # do not modify
+                  - name: ascend 
+                    image: ${image_name}
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: XDL_IP 
+                        valueFrom:
+                          fieldRef:
+                            fieldPath: status.hostIP
+                    command: 
+                      - /bin/bash
+                      - -c
+                    args: [ "sleep 3000000;" ]
+                    ports: 
+                      - containerPort: 2222
+                        # do not modify         
+                        name: ascendjob-port        
+                    resources:
+                      requests:
+                        # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
+                        huawei.com/Ascend910: 20 
+                      limits:
+                        # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
+                        huawei.com/Ascend910: 20 
+                    volumeMounts:
+                      - name: sbin
+                        mountPath: /usr/local/sbin/
+                      - name: ascend-driver
+                        mountPath: /usr/local/Ascend/driver
+                      - name: dshm
+                        mountPath: /dev/shm
+                      - name: localtime
+                        mountPath: /etc/localtime
+                      - name: libpreload 
+                        mountPath: /opt/enpu/vcann-rt/lib/libvruntime.so
+                      - name: tools
+                        mountPath: /opt/enpu/vcann-rt/tools/enpu-monitor
+                      - name: preload 
+                        mountPath: /etc/ld.so.preload
+                volumes:
+                  - name: sbin
+                    hostPath: 
+                      path: /usr/local/sbin/
+                  - name: ascend-driver
+                    hostPath:
+                      path: /usr/local/Ascend/driver
+                  - name: dshm
+                    emptyDir:
+                      medium: Memory
+                  - name: localtime
+                    hostPath:
+                      path: /etc/localtime
+                  - name: libpreload 
+                    hostPath:
+                      path: /opt/enpu/vcann-rt/lib/libvruntime.so
+                  - name: tools 
+                    hostPath:
+                      path: /opt/enpu/vcann-rt/tools/enpu-monitor
+                  - name: preload 
+                    hostPath:
+                      path: ${preload_path}/ld.so.preload
+```
 
-  可根据实际业务进行参数配置：
+可根据实际业务进行参数配置：
 
-  - metadata:
-      - name: 容器名,建议与yaml文件名一致。
-      - namespace: 命名空间。
-      - labels:
-          - huawei.com/scheduler.softShareDev.aicoreQuota: 算力aicore配额（需配置为整数），单位：%
-          - huawei.com/scheduler.softShareDev.hbmQuota: 显存HBM配额（需配置为整数），单位：MB
-          - huawei.com/scheduler.softShareDev.policy: 调度策略，默认为弹性模式。
-            - 固定配额模式（fixed-share）
-            - 弹性模式（elastic）
-            - 争抢模式（best-effort）
-            
-          - 每种模式的详细介绍参见[表10](#table10)，其中在争抢模式下，为充分利用算力资源，此时aicore的使用将不受配额的限制，但 HBM 的使用仍受配额的限制。
+- metadata:
+    - name: 容器名,建议与YAML文件名一致。
+    - namespace: 命名空间。
+    - labels:
+        - huawei.com/scheduler.softShareDev.aicoreQuota: 算力aicore配额（需配置为整数），单位：%
+        - huawei.com/scheduler.softShareDev.hbmQuota: 显存HBM配额（需配置为整数），单位：MB
+        - huawei.com/scheduler.softShareDev.policy: 调度策略，默认为弹性模式。
+          - 固定配额模式（fixed-share）
+          - 弹性模式（elastic）
+          - 争抢模式（best-effort）
+          
+        - 每种模式的详细介绍参见[表10](#table10)，其中在争抢模式下，为充分利用算力资源，此时AI Core的使用将不受配额的限制，但 HBM 的使用仍受配额的限制。
 
-  - host-arch: 系统架构 huawei-arm / huawei-x86
-  - containers:
-      - image: 镜像名。
-  - volumes:
-      - name: libpreload 
-          - hostPath:
-              - path: /opt/enpu/vcann-rt/lib/libvruntime.so # 软切分动态库路径，根据实际路径进行修改
-      - name: tools 
-          - hostPath:
-              - path: /opt/enpu/vcann-rt/tools/enpu-monitor # 检测工具路径，根据实际路径进行修改
-      - name: preload # preload配置文件路径。
-          - hostPath:
-              - path: ${preload_path}/ld.so.preload # [步骤1](#step1)中创建的ld.so.preload文件路径。
+- host-arch: 系统架构 huawei-arm / huawei-x86
+- containers:
+    - image: 镜像名。
+- volumes:
+    - name: libpreload 
+        - hostPath:
+            - path: /opt/enpu/vcann-rt/lib/libvruntime.so # 软切分动态库路径，根据实际路径进行修改
+    - name: tools 
+        - hostPath:
+            - path: /opt/enpu/vcann-rt/tools/enpu-monitor # 检测工具路径，根据实际路径进行修改
+    - name: preload # preload配置文件路径。
+        - hostPath:
+            - path: ${preload_path}/ld.so.preload # [步骤1](#step1)中创建的ld.so.preload文件路径。
 
-  对于Atlas 350 加速卡产品和Atlas 850E Server 产品，yaml配置文件的格式需要做以下修改：
+对于Atlas 350 加速卡产品和Atlas 850E Server 产品，YAML配置文件的格式需要做以下修改：
 
-  1. 删除910b相关配置：ring-controller.atlas: ascend-910b 及 accelerator-type: module-910b-8
+1. 删除910b相关配置：ring-controller.atlas: ascend-910b 及 accelerator-type: module-910b-8
 
-  2. 节点资源配置参数名修改为huawei.com/npu，示例如下
+2. 节点资源配置参数名修改为huawei.com/npu，示例如下
 
-      ```yaml 
-      resources:
-          requests:
-              # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
-              huawei.com/npu: 20
-          limits:
-              # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
-              huawei.com/npu: 20
-      ```
-    
-  对于Atlas 300I Duo 加速卡产品，不支持k8s部署。
+    ```yaml 
+    resources:
+        requests:
+            # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
+            huawei.com/npu: 20
+        limits:
+            # should be equal to huawei.com/scheduler.softShareDev.aicoreQuota
+            huawei.com/npu: 20
+    ```
+  
+对于Atlas 300I Duo 加速卡产品，不支持k8s部署。
 
-  **表 10 调度模式介绍**<a id="table10"></a>
+**表 10 调度模式介绍**<a id="table10"></a>
 
-  |模式名称|特点描述|
-  |:---|:---|
-  |固定配额模式（fixed-share）|各vNPU按配比严格执行时间片。<br> a. 若有暂未分配的vNPU资源，则在最后一个vNPU时间片消耗完时，睡眠一段时间。此时NPU将闲置空转。<br> b. 某vNPU上无任务运行，仍会按照给定比例消耗完该vNPU的时间片。|
-  |弹性模式（elastic）| 由于固定配额模式可能出现NPU资源浪费，在此模式下，在各vNPU按配比执行时间片的基础上，为提高卡资源利用率，优化了调度逻辑。<br> a. 最后一个vNPU时间片消耗完，马上将NPU使用权释放给下一个vNPU，跳过睡眠逻辑。 <br> b. 在某vNPU上无任务运行，则直接跳过未消耗完的时间片，切换至另一个vNPU。<br> c. 时间片借用机制：正在执行的vNPU在识别到卡资源空闲的情况下，允许其他vNPU借用该时间片内浪费的资源，使卡上资源不被浪费，进而提升整卡利用率。|
-  |争抢模式（best-effort）|vNPU之间自行争抢NPU资源，该模式的资源利用率最高，但无法保证vNPU的QoS。|
+|模式名称|特点描述|
+|:---|:---|
+|固定配额模式（fixed-share）|各vNPU按配比严格执行时间片。<br> a. 若有暂未分配的vNPU资源，则在最后一个vNPU时间片消耗完时，睡眠一段时间。此时NPU将闲置空转。<br> b. 某vNPU上无任务运行，仍会按照给定比例消耗完该vNPU的时间片。|
+|弹性模式（elastic）| 由于固定配额模式可能出现NPU资源浪费，在此模式下，在各vNPU按配比执行时间片的基础上，为提高卡资源利用率，优化了调度逻辑。<br> a. 最后一个vNPU时间片消耗完，马上将NPU使用权释放给下一个vNPU，跳过睡眠逻辑。<br> b. 在某vNPU上无任务运行，则直接跳过未消耗完的时间片，切换至另一个vNPU。<br> c. 时间片借用机制：正在执行的vNPU在识别到卡资源空闲的情况下，允许其他vNPU借用该时间片内浪费的资源，使卡上资源不被浪费，进而提升整卡利用率。|
+|争抢模式（best-effort）|vNPU之间自行争抢NPU资源，该模式的资源利用率最高，但无法保证vNPU的QoS。|
 
-  使用yaml文件拉起容器：
+使用YAML文件拉起容器：
 
-  ```shell
-  kubectl apply -f ${container_name.yaml}
-  # 查看容器
-  kubectl get pods -n ${namespace}
-  ```
+```shell
+kubectl apply -f ${container_name.yaml}
+# 查看容器
+kubectl get pods -n ${namespace}
+```
 
-  如果容器启动失败，可参考方式二中的解决方法。
+如果容器启动失败，可参考方式二中的解决方法。
 
-  进入容器：
+进入容器：
 
-  ```shell
-  kubectl exec -it ${pod_name} -n ${namespace} bash
-  ```
+```shell
+kubectl exec -it ${pod_name} -n ${namespace} bash
+```
 
-#### 方式二：docker方式部署（不依赖kubernetes组件）
+#### 方式二：Docker方式部署（不依赖kubernetes组件）
 
-当不依赖k8s组件使用vCANN-RT时，需要用户在启动容器时自行挂载软切分相关动态库、文件和设备。例如软件分动态库、配置文件、共享内存设备和物理NPU设备。具体步骤如下：
+当不依赖k8s组件使用vCANN-RT时，需要用户在启动容器时自行挂载软切分相关动态库、文件和设备。例如软切分动态库、配置文件、共享内存设备和物理NPU设备。具体步骤如下：
 
 1. 创建vNPU配置文件和共享内存设备。
 
@@ -554,8 +554,8 @@ vCANN-RT支持两种方式启动业务容器：
     |virtual-npu-id|vNPU id|需要从0开始配置，并且同一个物理NPU下的vNPU不允许重复。|
     |aicore-quota|AI Core资源配额，单位为%|策略1（fixed-share）和2（elastic）下启用 AICore 配额限制，需配置1～100的整数；例如配额20%表示按时间片使用约20%的算力。策略3（best-effort）下关闭 AICore 配额限制，配置值不用于限制算力；高优先级必须使用策略3，且此字段必须为0。|
     |memory-quota|HBM资源配额，单位为MB|表示显存资源使用容量，需配置为整数。当前容器内所有进程使用的HBM总量不能超过HBM资源配额。|
-    |shm-id|共享内存文件名称|该文件名称采用物理NPU对应的VDie ID, 可以保证全局唯一。<br>通过`npu-smi info -t board -i ${id} -c ${chip_id}`命令查询VDie ID。<br>查询完成之后，可以通过`-`符号拼接成文件名称，例如：`shm-id=11111111-22222222-33333333-44444444-55555555` |
-    |scheduling-policy|<ul>默认配置为2。<li>1: 固定配额模式（fixed-share）</li><li>2: 弹性模式（elastic）</li><li>3: 争抢模式（best-effort）</li></ul>|调度策略（具体介绍可参见[表10](#table10)，其中在争抢模式下，为充分利用算力资源，此时aicore的使用将不受配额的限制，但 HBM 的使用仍受配额的限制）。|
+    |shm-id|共享内存文件名称|该文件名称采用物理NPU对应的VDie ID，可以保证全局唯一。<br>通过`npu-smi info -t board -i ${id} -c ${chip_id}`命令查询VDie ID。<br>查询完成之后，可以通过`-`符号拼接成文件名称，例如：`shm-id=11111111-22222222-33333333-44444444-55555555` |
+    |scheduling-policy|<ul>默认配置为2。<li>1: 固定配额模式（fixed-share）</li><li>2: 弹性模式（elastic）</li><li>3: 争抢模式（best-effort）</li></ul>|调度策略（具体介绍可参见[表10](#table10)，其中在争抢模式下，为充分利用算力资源，此时AI Core的使用将不受配额的限制，但 HBM 的使用仍受配额的限制）。|
     |vnpu_priority|<ul>默认0。<li>0：普通优先级</li><li>1：高优先级</li></ul>|仅接受整数0或1。高优先级不预留软件AI Core配额，但仍受HBM配置约束。|
 
     高优先级容器可将上例中的 `aicore-quota`、`scheduling-policy` 和 `vnpu_priority` 改为 `0`、`3`、`1`。直接配置 `vnpu_priority=1` 时，`aicore-quota` 只能为 `0`，`scheduling-policy` 只能为 `3`；任一字段配置为其他值会导致 vCANN-RT 初始化失败，错误原因见容器内 `/var/log/enpu/vcann-rt/` 日志。两字段省略时分别使用 `0` 和 `3`，初始化日志会记录生效值。`npu_info.config` 原文件不会被改写。
@@ -566,7 +566,7 @@ vCANN-RT支持两种方式启动业务容器：
 
 2. 启动业务容器。
 
-   用户在启动容器时，需要将软切分相关动态库、文件和设备挂载到容器(具体可参见[表12](#table12))，容器启动命令可参考(假如使用第0张NPU卡)：
+   用户在启动容器时，需要将软切分相关动态库、文件和设备挂载到容器（具体可参见[表12](#table12)），容器启动命令可参考(假如使用第0张NPU卡)：
     > 
     > 请根据实际产品选择以下容器创建命令。
     >
@@ -605,6 +605,7 @@ vCANN-RT支持两种方式启动业务容器：
     >   -v ${preload_path}/ld.so.preload:/etc/ld.so.preload \
     >   ${image_name} /bin/bash
     > ```
+
     如果遇到容器启动报错`libboundscheck.so: cannot open shared object file: No such file or directory`，解决办法：参考[FAQ 3](#faq3)；若报错为`GLIBC_xxx not found`，解决办法：参考[FAQ 2](#faq2)。
 
     **表 12 参数说明**<a id="table12"></a>
@@ -628,7 +629,7 @@ vCANN-RT支持两种方式启动业务容器：
 
     日志级别由高到低分别是FATAL(0), ERROR(1), WARN(2), INFO(3), DEBUG(4)。默认日志级别为INFO，设置日志级别为DEBUG后，可在日志文件（日志文件路径：`/var/log/enpu/vcann-rt/`）中查看DEBUG日志，屏显仅打印INFO及以上级别日志。
 
-  - 推理任务启动时，会自动拉起vCANN-RT服务进行算力控制和显存控制，软切分服务启动成功之后会设置一个进程级环境变量`ENPU_ENABLE=True`。如果日志回显内容为`"Successfully to initialize all module."`, 则表示vCANN-RT服务启动成功。
+  - 推理任务启动时，会自动拉起vCANN-RT服务进行算力控制和显存控制，软切分服务启动成功之后会设置一个进程级环境变量`ENPU_ENABLE=True`。如果日志回显内容为`"Successfully to initialize all module."`，则表示vCANN-RT服务启动成功。
 
   - 在容器内可查询配置文件获取vNPU资源配额等信息：
 
@@ -667,7 +668,7 @@ printenv ASCEND_HOME_PATH
 
 ## 显存超分（可选）
 
-显存超分是 vCANN-RT 在基础软切分之上引入的能力：通过将冷模型的显存换出到宿主机侧 swap buffer，让出 HBM 给其他容器使用，从而突破"单 die 上各 vNPU `memory-limit` 之和不超过物理 HBM 总量"的限制，提升整卡显存利用率。本能力由 vCANN-RT 与 enpu-manager 协同实现，仅 docker 部署场景可用。
+显存超分是 vCANN-RT 在基础软切分之上引入的能力：通过将冷模型的显存换出到宿主机侧 swap buffer，让出 HBM 给其他容器使用，从而突破“单 die 上各 vNPU `memory-limit` 之和不超过物理 HBM 总量”的限制，提升整卡显存利用率。本能力由 vCANN-RT 与 enpu-manager 协同实现，仅 Docker 部署场景可用。
 
 ### 适用场景与使用限制
 
@@ -720,39 +721,41 @@ export ENPU_LOG_LEVEL=4
 ## 约束
 
 - 由于vCANN-RT解决方案使用了共享内存，因此用户需要确保在可信用户范围内使用。
-- 由于硬件设备的限制(可以参考昇腾社区[使用约束](https://www.hiascend.com/document/detail/zh/canncommercial/850/appdevg/acldevg/aclcppdevg_000222.html))，建议vCANN-RT最大切分数量不超过单个device支持的最大用户进程数。
-- 普通优先级用户对aicore算力资源的配额设置不能超过100%；高优先级使用 `aicore-quota=0`、`scheduling-policy=3`。HBM显存资源的配额设置不能超过当前物理卡的可用显存资源总量，否则可能在容器拉起或者业务运行时出现异常。例如：HBM配额设置超限之后，可能会在业务运行时出现OOM异常报错。
-- 采用docker方式部署时，同一个device上的普通优先级容器需设置为同一种调度策略；高优先级容器使用策略3，不参与普通优先级的策略一致性约束。
+- 由于硬件设备的限制（可以参考昇腾社区[使用约束](https://www.hiascend.com/document/detail/zh/canncommercial/850/appdevg/acldevg/aclcppdevg_000222.html)），建议vCANN-RT最大切分数量不超过单个device支持的最大用户进程数。
+- 普通优先级用户对AI Core算力资源的配额设置不能超过100%；高优先级使用 `aicore-quota=0`、`scheduling-policy=3`。HBM显存资源的配额设置不能超过当前物理卡的可用显存资源总量，否则可能在容器拉起或者业务运行时出现异常。例如：HBM配额设置超限之后，可能会在业务运行时出现OOM异常报错。
+- 采用Docker方式部署时，同一个device上的普通优先级容器需设置为同一种调度策略；高优先级容器使用策略3，不参与普通优先级的策略一致性约束。
 - 建议通过k8s的部署方式使用软切分能力，由MindCluster统一提供资源调度和管理能力。
-- 若不具备k8s部署条件，可以通过docker部署方式使用软切分能力，但需要管理员统一规划普通优先级容器的aicore配额和各容器的HBM配额，且单device上的普通优先级容器仅允许配置单种调度策略。如若未按照上述约束配置，可能出现以下业务影响:
-  - 若多个普通优先级容器配置的aicore总量超出100%，各容器无法按照原先设定的资源使用。
-  - 若多容器配置的HBM总量超出当前单Device可用内存大小，某一容器内的业务运行时，可能因为实际内存不足，导致报错OOM内存不足。
+- 若不具备k8s部署条件，可以通过Docker部署方式使用软切分能力，但需要管理员统一规划普通优先级容器的AI Core配额和各容器的HBM配额，且单device上的普通优先级容器仅允许配置单种调度策略。如若未按照上述约束配置，可能出现以下业务影响：
+  - 若多个普通优先级容器配置的AI Core总量超出100%，各容器无法按照原先设定的资源使用。
+  - 若多容器配置的HBM总量超出当前单Device可用内存大小，某一容器内的业务运行时，可能因为实际内存不足，导致报错OOM。
   - 若单卡上普通优先级容器配置的调度策略不相同，各容器无法按照原先设定的资源使用，建议普通优先级容器配置相同的调度策略。
 - CANN 商发版本的支持范围以[软件版本](#version)中对应硬件的表格为准。暂时不支持 persistent task 的使用。
-- 显存超分仅在 docker 部署场景下可用。
+- 显存超分仅在Docker部署场景下可用。
 - `scheduling-policy = 1`（fixed-share）的容器不支持显存超分，必须满足 `memory-request == memory-limit`；需要显存超分请使用 `scheduling-policy = 2`（elastic）或 `3`（best-effort）。
 
 ## FAQ
 
-1. 启动时加载 runtime API 提示`Can not find function`:
+1. 启动时加载 runtime API 提示`Can not find function`：
 
     为兼容不同 CANN 版本，vCANN-RT 启动时会尝试加载多个版本的 runtime API。部分接口仅在高版本 CANN 中新增，低版本中不存在，因此可能出现`Can not find function ... because the runtime version ...`的 WARN 日志。
 
     在符合[软件版本](#version)支持范围的环境中，缺少未使用的高版本新增接口属于正常的版本差异提示；业务运行正常时无需处理。若同时出现业务调用失败，请确认业务容器使用受支持的 CANN Runtime 版本。
 
-2. <span id="faq2"></span>容器启动或者业务运行时报错`GLIBC_xxx not found`:
+2. <span id="faq2"></span>容器启动或者业务运行时报错`GLIBC_xxx not found`：
     
-    由于GLIBC兼容性问题，运行环境和编译环境的GLIBC版本不兼容，建议运行环境的版本大于等于编译环境，或者在容器内编译。
+    由于Glibc兼容性问题，运行环境和编译环境的Glibc版本不兼容，建议运行环境的版本大于等于编译环境，或者在容器内编译。
 
 3. <span id="faq3"></span>容器启动或者业务运行时报错`libboundscheck.so: cannot open shared object file: No such file or directory`：
 
     由于软切分动态库在运行时依赖安全函数库，因此用户需要确保容器中存在安全函数库并能够被正常链接，可以参考 [https://gitcode.com/openeuler/libboundscheck](https://gitcode.com/openeuler/libboundscheck) 完成构建并放在/usr/lib64/目录下，或参考如下命令进行构建部署。
+
     ```bash
     git clone https://gitcode.com/openeuler/libboundscheck.git
     cd libboundscheck; make; cp lib/libboundscheck.so /usr/lib64/
     ```
+    
    再修改容器创建命令，新增挂载目录"-v /usr/lib64/libboundscheck.so:/usr/lib64/libboundscheck.so"，重新创建容器即可。
 
-4. 容器内模型业务运行时报错`[SqCqManage] Alloc sq cq fail......`:
+4. 容器内模型业务运行时报错`[SqCqManage] Alloc sq cq fail......`：
     
     由于模型在推理框架中运行时，推理框架使用的stream流资源过多，超出了NPU硬件资源的限制导致报错。

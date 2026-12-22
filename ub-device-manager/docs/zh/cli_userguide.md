@@ -9,7 +9,7 @@
 | 命令 | 作用 |
 | --- | --- |
 | `ubdmctl npu list` | 查询本机NPU设备信息及绑定状态。 |
-| `ubdmctl npu bind` | 申请NPU对应的UB VFE（Virt Function Entity，虚拟功能实体），并绑定到bus instance。 |
+| `ubdmctl npu bind` | 申请NPU对应的UB VFE（Virtual Function Entity，虚拟功能实体），并绑定到bus instance。 |
 | `ubdmctl npu unbind` | 解绑指定bus instance下的相关UB设备。 |
 | `ubdmctl vm create` | 根据基础XML和NPU设备需求，定义并启动虚拟机。 |
 | `ubdmctl vm delete` | 删除虚拟机，并解绑其关联的UB设备。 |

@@ -252,7 +252,7 @@ cd ubs-virt/ub-device-manager
 > Before creating an NPU passthrough VM, ensure that the Type 131 information in the host SMBIOS table meets the requirements.
 Run the following dmidecode command to read the record with type number 131 in the SMBIOS table.
 
-```text
+```bash
 dmidecode -t 131
 ```
 
@@ -324,7 +324,7 @@ The initial login account, password, or SSH key configuration method of the imag
 
 2. This example uses the `default` network. The following example output indicates that the network is started and configured to start automatically:
 
-    ```text
+    ```output
     Name      State    Autostart   Persistent
     --------------------------------------------
     default   active   yes         yes

@@ -18,7 +18,7 @@ ub-device-manager 是 ubs-virt 项目中的 UB 设备管理组件，面向 NPU �
 
 ## H2N 检测配置
 
-RPM 安装后在 `/etc/ub_device_manager/ub_device_manager.toml` 的 `[h2n]` 中配置。H2N 检测只针对本次创建选中了 NIC VFE 的直通虚机；普通虚机或仅 NPU 直通虚机，无论使用哪种模式都不会执行 H2N 检测。需要检测时，在配置 VF MAC 前等待关联 PFE 链路持续健康。
+RPM 安装后在 `/etc/ub_device_manager/ub_device_manager.toml` 的 `[h2n]` 中配置。H2N 检测只针对本次创建选中了 NIC VFE 的直通虚拟机；普通虚拟机或仅 NPU 直通虚拟机，无论使用哪种模式都不会执行 H2N 检测。需要检测时，在配置 VF MAC 前等待关联 PFE 链路持续健康。
 
 | `h2n.mode` | 适用条件 |
 | --- | --- |

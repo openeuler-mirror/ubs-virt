@@ -259,7 +259,7 @@ UBS Engine的访问授权在安装ub-device-manager RPM、创建服务账户后�
     > [!NOTE] 说明
     >
     > - 回显示例中，Header and Data内容中，第5个字节为00。
-    > - smbios中的Header and Data，第5个字节为Flag字段，表示BMC获取情况，00表示获取成功，FF表示获取失败，需保证BMC获取成功，否则会影响后续NPU直通虚拟机流程。
+    > - SMBIOS中的Header and Data，第5个字节为Flag字段，表示BMC获取情况，00表示获取成功，FF表示获取失败，需保证BMC获取成功，否则会影响后续NPU直通虚拟机流程。
 
 #### 2.2.5 安装Python依赖（可选）
 
@@ -295,7 +295,7 @@ python3.11 -c \
 
 ### 3.1 安装RPM
 
-1. 进入ub-device-manager RPM软件包所在目录，查看待安装的软件包：
+1. 进入ub-device-manager RPM所在目录，查看待安装的软件包：
 
     ```bash
     ls -lh ub-device-manager-*.aarch64.rpm
@@ -417,7 +417,7 @@ ubdmctl npu list
 
 回显示例：
 
-```text
+```output
 ✔ Execution successful.
 ┏━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┓
 ┃ id  ┃ guid                                  ┃ bus_guid ┃

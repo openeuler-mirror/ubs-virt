@@ -44,16 +44,16 @@ sysfs_root = "/sys/bus/ub/devices"
 | `log.stdout` | `false` | 是否同时输出日志到标准输出。 |
 | `vm.max_xml_size` | `"1 MB"` | 创建虚拟机时允许输入的基础XML最大字节数，超过限制时拒绝该XML。                                         |
 | `h2n.mode` | `"server_type"` | H2N（Host To NPU，主机到NPU的方向）检测策略，三种模式的适用条件见下文。 |
-| `h2n.wait_timeout` | `300` | 等待首次健康的最长时间，单位秒，取值范围1 ～ 3600。 |
-| `h2n.poll_interval` | `2` | 相邻探测间隔，单位秒，取值范围0.1 ～ 60。 |
-| `h2n.probe_timeout` | `3` | 单次探测及 `server_type` 产品类型查询超时，单位秒，取值范围0.1 ～ 60。 |
-| `h2n.healthy_stable_duration` | `10` | 首次健康后要求持续健康的时长，单位秒，取值范围0 ～ 300，且不得大于 `wait_timeout`。 |
+| `h2n.wait_timeout` | `300` | 等待首次健康的最长时间，单位秒，取值范围1 ~ 3600。 |
+| `h2n.poll_interval` | `2` | 相邻探测间隔，单位秒，取值范围0.1 ~ 60。 |
+| `h2n.probe_timeout` | `3` | 单次探测及 `server_type` 产品类型查询超时，单位秒，取值范围0.1 ~ 60。 |
+| `h2n.healthy_stable_duration` | `10` | 首次健康后要求持续健康的时长，单位秒，取值范围0 ~ 300，且不得大于 `wait_timeout`。 |
 | `h2n.sysfs_root` | `"/sys/bus/ub/devices"` | 读取设备 `guid` 和 `fault_mgr_state` 的根目录；测试时可指向模拟目录。 |
 
 > [!NOTE] 说明
 > 日志文件固定为 `/var/log/ub_device_manager/ub_device_manager.log`。
 
-H2N策略仅在本次创建选中NIC VFE（Virt Function Entity，虚拟功能实体）时生效；普通虚机和仅NPU直通虚机不检测。需要检测时，先验证SMBIOS Type 131，再在配置VF MAC前检查关联PFE（Physical Function Entity，物理功能实体）链路：
+H2N策略仅在本次创建选中NIC VFE（Virtual Function Entity，虚拟功能实体）时生效；普通虚拟机和仅NPU直通虚拟机不检测。需要检测时，先验证SMBIOS Type 131，再在配置VF MAC前检查关联PFE（Physical Function Entity，物理功能实体）链路：
 
 | `h2n.mode` | 适用条件及行为 |
 | --- | --- |
@@ -61,7 +61,7 @@ H2N策略仅在本次创建选中NIC VFE（Virt Function Entity，虚拟功能�
 | `all` | 不查询产品类型，选中NIC VFE时均检测。适用于所有相关部署都需要检测，或测试环境强制验证检测流程。 |
 | `disabled` | 跳过检测，但仍会配置NIC/VF MAC。仅在确认无需H2N链路检查时使用。 |
 
-检测要求每个关联PFE的 `fault_mgr_state` 为 `PF/IDLE` 或 `PPF/IDLE`，并保持连续健康达到 `healthy_stable_duration`；未通过则不配置VF MAC、不启动虚机。H2N配置项在服务启动时校验，取值无效会阻止启动。
+检测要求每个关联PFE的 `fault_mgr_state` 为 `PF/IDLE` 或 `PPF/IDLE`，并保持连续健康达到 `healthy_stable_duration`；未通过则不配置VF MAC、不启动虚拟机。H2N配置项在服务启动时校验，取值无效会阻止启动。
 
 ## 4. 修改配置并生效
 

@@ -2,27 +2,23 @@
 
 <p> 简体中文 | <a href="README_EN.md">English</a> </p>
 
-> 本项目面向 openEuler 社区开源。openEuler 官方网站：<https://www.openeuler.org/>，官方文档入口：<https://docs.openeuler.org/zh/>，UB 软件栈文档入口：<https://docs.openeuler.org/zh/docs/24.03_LTS_SP3/unifiedbus/unifiedbus/introduction/introduction.html>
+> 本项目面向 openEuler 社区开源。[openEuler 官方网站](https://www.openeuler.org/)，[官方文档入口](https://docs.openeuler.org/zh/)，[UB 软件栈文档入口](https://docs.openeuler.org/zh/docs/24.03_LTS_SP3/unifiedbus/unifiedbus/introduction/introduction.html)。
 
 ## 介绍
 
-Ubs-virt 包含多个虚拟化功能组件，分别提供NPU算力软切分，虚拟机线性度调优，NPU直通虚拟机大模型推理性能调优的功能。当前仅支持 aarch64 架构的编译与运行。
+ubs-virt 包含多个虚拟化功能组件，分别提供NPU算力软切分、虚拟机线性度调优、NPU直通虚拟机大模型推理性能调优的功能。当前仅支持 aarch64 架构的编译与运行。
 
 ## 涉及组件
 
-1. ubs-virt-enpu: ubs-virt提供NPU算力切分的服务，支持配置指定的算力和显存资源（独立交付，不在 RPM 打包范围内）。
+1. ubs-virt-enpu: ubs-virt-enpu提供NPU算力软切分的服务，支持配置指定的算力和显存资源（独立交付，不在 RPM 打包范围内）。
 2. virt-awaresched: virt-awaresched提供对虚拟化调度调优的服务，减少vCPU无意义迁移的性能开销，提升虚机的线性度。
-3. virt-optimizer: virt-optimizer提供NPU直通虚拟机大模型推理性能瓶颈分析，性能调优建议的功能。
+3. virt-optimizer: virt-optimizer提供NPU直通虚拟机大模型推理性能瓶颈分析、性能调优建议的功能。
 
 ## 使用说明
 
 1. ubs-virt-enpu: [ubs-virt-enpu使用说明](./ubs-virt-enpu/README.md)
-2. virt-awaresched：[virt-awaresched使用说明](./virt-awaresched/README.md)
+2. virt-awaresched: [virt-awaresched使用说明](./virt-awaresched/README.md)
 3. virt-optimizer: [virt-optimizer使用说明](./virt-optimizer/README.md)
-
-## 说明
-
-此开源项目非华为产品，仅提供有限支持。
 
 ## 组件文档
 
@@ -75,7 +71,7 @@ ubs-virt
 
 各组件独立部署、互不依赖：
 
-- virt-awaresched：vas-daemon 守护进程基于 libvirt 监听虚拟机事件，完成 vCPU 绑核调度与 CPU 碎片整理；vasctl 为运维命令行工具，通过 socket 与 vas-daemon 通信。
+- virt-awaresched：vas-daemon 守护进程基于 libvirt 侦听虚拟机事件，完成 vCPU 绑核调度与 CPU 碎片整理；vasctl 为运维命令行工具，通过 socket 与 vas-daemon 通信。
 - virt-optimizer：基于 eBPF 采集虚拟机性能数据，分析 NPU 直通虚拟机推理性能瓶颈并给出调优建议。
 - ubs-virt-enpu：NPU 算力软切分服务（独立交付）。
 

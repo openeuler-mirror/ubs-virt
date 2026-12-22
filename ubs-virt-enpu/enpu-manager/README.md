@@ -42,7 +42,7 @@ enpu-manager 通过 HTTP over UDS 的 REST API 接收 vNPU 分配/释放/查询�
 | HDK                 | 配套 Ascend 950 的 HDK 版本                                                 |
 
 > [!NOTE] 说明
-> enpu-manager 自身运行在宿主机侧，不依赖 Docker；Docker 仅用于拉起业务容器（参见 [vCANN-RT 使用说明](../vcann-rt/README.md)）。
+> enpu-manager 自身运行在宿主机侧，不依赖 Docker；Docker 仅用于拉起业务容器（参见 [vCANN-RT使用说明](../vcann-rt/README.md)）。
 
 ### 系统要求
 
@@ -229,7 +229,7 @@ sudo install -D -m 0500 ../vcann-rt/build/enpu-monitor /opt/enpu/vcann-rt/tools/
 | `socket_path` | string | /run/enpu/enpu-manager.sock | 是 | HTTP over UDS 监听路径。                                                                                                                                            |
 | `share-strategy`           | string   | compact      |  是       | vNPU 分配策略，可选 `compact` / `anti-fragment`，详见下方表 5。                                                                                              |
 | `oversub-ratio`            | string   | 0（全禁用）  |  是       | per-die 超分比例，多个值按 phy_id 顺序逗号分隔（CSV 格式），`0` 表示该 die 不参与超分。<br>单值写法表示所有 die 都填这个值。<br>示例：`oversub-ratio=0.2,0.2,0.0,0.3` 表示 phy0/phy1 各 0.2、phy2 禁用、phy3 为 0.3。<br>**注意**：启用显存超分的卡（`oversub-ratio > 0`）上运行的容器必须启用软切分（vCANN-RT），否则 vCANN-RT 不会上报 `hbm_used`，超分比例计算不准确。 |
-| `swap-pre-watermark`       | int      | 80           |  是       | 预换出水水位，单位为百分比（%），即 die 的 HBM 使用率。<br>使用率达到该值时触发预换出机制（提前腾出显存）。                                                            |
+| `swap-pre-watermark`       | int      | 80           |  是       | 预换出水位，单位为百分比（%），即 die 的 HBM 使用率。<br>使用率达到该值时触发预换出机制（提前腾出显存）。                                                            |
 | `log_level`                | string   | info         | 是        | 日志级别：`debug(4)` / `info(3)` / `warn(2)` / `error(1)` / `fatal(0)`。                                                                                    |
 | `log_dir`                  | string   | /var/log/enpu-manager | 是 | 日志文件输出目录。                                                                                                                                         |
 
@@ -243,12 +243,12 @@ vCANN-RT 配置根目录固定为 `/etc/enpu`，状态持久化目录固定为 `
 
 | 策略名 | 特点描述 |
 |:---|:---|
-| `compact`（集中分配，默认） | 优先把新 vNPU 分配到 **vNPU 数量多、AICore 占用多** 的 die，让新任务加入已经较忙的卡，逐步把卡填满。<br>**目的**：腾出完整的空卡，便于后续大块资源分配或硬件维护。<br>**适用场景**：节点上负载相对稳定，需要预留整张空卡给突发大任务的场景。 |
-| `anti-fragment`（分散分配） | 优先把新 vNPU 分配到 **vNPU 数量少、AICore 占用少** 的 die，把新任务分散到空闲卡上。<br>**目的**：避免单 die 过载，让负载在多卡间均衡，降低单卡故障/换出对整体的影响。<br>**适用场景**：高并发、强调负载均衡、单 die 失败影响大的生产场景。 |
+| `compact`（集中分配，默认） | 优先把新 vNPU 分配到 **vNPU 数量多、AI Core 占用多** 的 die，让新任务加入已经较忙的卡，逐步把卡填满。<br>**目的**：腾出完整的空卡，便于后续大块资源分配或硬件维护。<br>**适用场景**：节点上负载相对稳定，需要预留整张空卡给突发大任务的场景。 |
+| `anti-fragment`（分散分配） | 优先把新 vNPU 分配到 **vNPU 数量少、AI Core 占用少** 的 die，把新任务分散到空闲卡上。<br>**目的**：避免单 die 过载，让负载在多卡间均衡，降低单卡故障/换出对整体的影响。<br>**适用场景**：高并发、强调负载均衡、单 die 失败影响大的生产场景。 |
 
 ## 启动服务
 
-### 方式一：Systemd 服务（推荐）
+### 方式一：systemd 服务（推荐）
 
 ```shell
 sudo systemctl enable --now enpu-manager
@@ -386,7 +386,7 @@ enpu-cli --help
 enpu-cli [--socket <socket_path>] <command> [options]
 ```
 
-`--socket` 必须是绝对路径，省略时使用 `/run/enpu/enpu-manager.sock`。命令执行成功返回退出码 `0`；
+`--socket` 必须是绝对路径，省略时使用 `/run/enpu/enpu-manager.sock`。命令执行成功返回退出码 `0`。
 参数错误、连接失败或服务端返回非成功 HTTP 状态时返回退出码 `1`，错误信息写入标准错误。
 
 公开命令如下：
@@ -1033,7 +1033,7 @@ best-effort 下 `core_limit_enabled=false`、`aicore_percent=null`，`scheduling
 detail 时间使用单调时钟纳秒，0 表示无对应时间；`window_ms` 仅表示 vNPU 统计窗口。
 这些时间用于诊断，不是 metrics 样本末尾的 Unix 毫秒时间戳。
 
-参数非法返回 HTTP 400；指定不存在的物理卡，或 UUID、物理卡加 vNPU、标签未匹配 allocation 时返回 404；
+参数非法返回 HTTP 400；指定不存在的物理卡，或 UUID、物理卡加 vNPU、标签未匹配 allocation 时返回 404。
 全量查询无分配，或按存在的物理卡查询但该卡无分配时，返回 200 和空 items；整体查询失败返回 500。
 
 ### 查询 Prometheus 指标
@@ -1247,7 +1247,7 @@ enpu_allocation_info{job="enpu", pod_uid="pod-a"}
 
 | 类别             | 约束                                                                                                                                                                                                |
 |:-----------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| AICore          | 普通优先级的 `aicore_quota` ∈ [1, 100]；策略 `3`（best-effort）下仍需提供该值，但 vCANN-RT 不按此值限制算力。高优先级的生效值固定为 `0`。                                                     |
+| AI Core          | 普通优先级的 `aicore_quota` ∈ [1, 100]；策略 `3`（best-effort）下仍需提供该值，但 vCANN-RT 不按此值限制算力。高优先级的生效值固定为 `0`。                                                     |
 | HBM 基础        | `0 < hbm_request ≤ hbm_limit`。                                                                                                                                                                     |
 | HBM 上限        | `hbm_limit` 不得超过单 DIE HBM 总量。                                                                                                                                                                |
 | DIE 超分        | 同 DIE 上所有 vNPU 的 `hbm_limit` 之和 ≤ `(1 + oversub_ratio[phy_id]) × die_hbm_total`。                                                                                                            |
@@ -1271,16 +1271,16 @@ vNPU 分配成功后，enpu-manager 会在宿主机侧生成 vCANN-RT 所需的�
 |:--------------------|:----------------------------------------------------------------------------------------------|
 | `allocation-id` | 分配 UUID。 |
 | `allocation-generation` | 分配内部代次，由 enpu-manager 自动生成，用于隔离复用同一 vNPU 统计槽位的新旧业务，请勿手工修改。 |
-| `physical-npu-id`   | 物理 NPU id（即 phy_id）。                                                                     |
+| `physical-npu-id`   | 物理 NPU ID（即 phy_id）。                                                                     |
 | `virtual-npu-id`    | vNPU id（同一 phy 下唯一）。                                                                   |
-| `aicore-quota`      | AICore 配额（%）；高优先级写入 `0`。                                                              |
+| `aicore-quota`      | AI Core 配额（%）；高优先级写入 `0`。                                                              |
 | `memory-request`    | HBM 保底预留（MB）。                                                                            |
 | `memory-limit`      | HBM 硬上限（MB）。                                                                              |
 | `shm-id`            | 共享内存标识。                              |
 | `scheduling-policy` | 调度策略（1/2/3，含义同 `sched_policy`）；高优先级写入 `3`。                                      |
 | `vnpu_priority`     | vNPU 算力调度优先级（0=普通，1=高）；由分配请求写入。                                             |
 
-业务容器启动时需要把这个文件挂载到容器内的固定路径 `/etc/enpu/vcann-rt/npu_info.config`，vCANN-RT 据此完成算力切分与显存控制。高优先级请求即使显式填写其他 AICore 配额或策略，生成文件中仍写入生效值 `0` 和 `3`；若绕过 enpu-manager 直接编写配置文件，则必须自行满足高优先级配置约束。具体挂载方式参见 [vCANN-RT 使用说明](../vcann-rt/README.md)。
+业务容器启动时需要把这个文件挂载到容器内的固定路径 `/etc/enpu/vcann-rt/npu_info.config`，vCANN-RT 据此完成算力切分与显存控制。高优先级请求即使显式填写其他 AI Core 配额或策略，生成文件中仍写入生效值 `0` 和 `3`；若绕过 enpu-manager 直接编写配置文件，则必须自行满足高优先级配置约束。具体挂载方式参见 [vCANN-RT使用说明](../vcann-rt/README.md)。
 
 容器内预加载的软切分动态库应直接使用 RPM 安装路径 `/opt/enpu/vcann-rt/lib/libvruntime.so`，它与宿主机 `enpu-manager` 来自同一个包，共享内存结构天然匹配；混用不同版本可能报 `Invalid stats shm size` 或导致进程启动后异常退出。
 
@@ -1298,7 +1298,7 @@ vNPU 分配成功后，enpu-manager 会在宿主机侧生成 vCANN-RT 所需的�
 ## 约束
 
 - 单节点最大 NPU 数：16。
-- 单 DIE AICore 配额上限：100。
+- 单 DIE AI Core 配额上限：100。
 - 由于硬件设备的限制（可以参考昇腾社区[使用约束](https://www.hiascend.com/document/detail/zh/canncommercial/850/appdevg/acldevg/aclcppdevg_000222.html)），不同代际产品单 device 支持的最大用户进程数不一样，建议单 DIE 上 vNPU 切分数量不超过对应产品支持的最大用户进程数。
 - 当前版本仅支持 Docker 独立部署场景，暂不支持 Kubernetes 编排。
 - 节点级 swap buffer 大小受宿主机 `MemFree` 限制；配置 `oversub-ratio` 过大致使 swap buffer 超过 `MemFree` 时，enpu-manager 拒绝启动。

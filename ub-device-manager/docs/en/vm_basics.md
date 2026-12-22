@@ -87,9 +87,9 @@ This document uses the libvirt `default` NAT network: the VM communicates with t
 
 1. Check the network:
 
-  ```bash
-  virsh net-list --all
-  ```
+    ```bash
+    virsh net-list --all
+    ```
 
    - If the `default` network exists but is not started, run the following commands:
 
@@ -100,18 +100,18 @@ This document uses the libvirt `default` NAT network: the VM communicates with t
 
    - If it does not exist, you can create a `/home/default-network.xml` file:
 
-    ```xml
-    <network>
-      <name>default</name>
-      <forward mode='nat'/>
-      <bridge name='virbr0' stp='on' delay='0'/>
-      <ip address='192.168.44.1' netmask='255.255.255.0'>
-        <dhcp>
-          <range start='192.168.44.100' end='192.168.44.200'/>
-        </dhcp>
-      </ip>
-    </network>
-    ```
+     ```xml
+     <network>
+       <name>default</name>
+       <forward mode='nat'/>
+       <bridge name='virbr0' stp='on' delay='0'/>
+       <ip address='192.168.44.1' netmask='255.255.255.0'>
+         <dhcp>
+           <range start='192.168.44.100' end='192.168.44.200'/>
+         </dhcp>
+       </ip>
+     </network>
+     ```
 
 2. Confirm that `192.168.44.0/24` does not conflict with existing networks and that no other network uses `virbr0`, and then run the following commands:
 
@@ -261,9 +261,9 @@ After the DHCP client is enabled in the image, the VM can usually obtain an addr
 
 View the DHCP leases on the host:
 
-    ```bash
-    virsh net-dhcp-leases default
-    ```
+```bash
+virsh net-dhcp-leases default
+```
 
 You can also view the address in the VM:
 
