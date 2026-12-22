@@ -23,10 +23,13 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <mockcpp/mockcpp.hpp>
+#include <thread>
 #include "core_limiter.h"
 #include "dcmi_wrapper.h"
 #include "log.h"
@@ -652,7 +655,7 @@ TEST_F(SwapModuleTest, SwapBufferAttachDetach)
     const long pageSize = sysconf(_SC_PAGESIZE);
     ASSERT_GT(pageSize, 0);
     ASSERT_LT(static_cast<size_t>(pageSize), kSwapBufferSize);
-    char smallName[DIE_ID_LEN];
+    char smallName[SWAP_POOL_NAME_LEN];
     ASSERT_GT(sprintf_s(smallName, sizeof(smallName), "/swap_test_small_%ld", static_cast<long>(getpid())), 0);
     int fd = shm_open(smallName, O_CREAT | O_EXCL | O_RDWR, 0600);
     ASSERT_GE(fd, 0);
@@ -679,6 +682,16 @@ TEST_F(SwapModuleTest, SwapBufferAttachDetach)
     EXPECT_EQ(swap_buffer_shm_detach(&small), ENPU_SUCCESS);
     EXPECT_EQ(swap_buffer_shm_try_attach_by_name(smallName, &small), ENPU_FAIL);
     EXPECT_EQ(small.base, nullptr);
+}
+
+TEST_F(SwapModuleTest, SwapBufferTryAttachDoesNotRetry)
+{
+    swap_buffer_mapping_t mapping = {};
+    MOCKER(shm_open).expects(once()).will(returnValue(-1));
+    MOCKER(usleep).expects(exactly(0));
+    EXPECT_EQ(swap_buffer_shm_try_attach_by_name("/swap_test_unavailable", &mapping), ENPU_FAIL);
+    EXPECT_EQ(mapping.base, nullptr);
+    EXPECT_EQ(mapping.size, 0U);
 }
 
 /* ---------------- swap_monitor_thread: 参数校验与起停 ---------------- */
@@ -790,6 +803,16 @@ TEST_F(SwapModuleTest, SwapHookGlobalInitSuccess)
     if (swap_hook_get_global() != nullptr) {
         swap_hook_global_destroy();
     }
+    shm_state_t *state = get_shm_state();
+    ASSERT_NE(state, nullptr);
+    EXPECT_EQ(memset_s(state->swap_pool_name, sizeof(state->swap_pool_name), 'x', sizeof(state->swap_pool_name)), 0);
+    MOCKER(shm_open).expects(exactly(0));
+    EXPECT_EQ(swap_hook_global_init(kVnpuId), ENPU_FAIL);
+    EXPECT_EQ(swap_hook_get_global(), nullptr);
+    GlobalMockObject::verify();
+    GlobalMockObject::reset();
+    ASSERT_EQ(strcpy_s(state->swap_pool_name, sizeof(state->swap_pool_name), SHM_SWAP_BUFFER_NAME), 0);
+
     EXPECT_EQ(swap_hook_global_init(kVnpuId), ENPU_SUCCESS);
     EXPECT_NE(swap_hook_get_global(), nullptr);
     /* 已初始化时重复调用失败 */
@@ -800,11 +823,16 @@ TEST_F(SwapModuleTest, SwapHookGlobalInitSuccess)
     ASSERT_GE(get_registry_slot(), 0);
 
     /* 模拟 EN 发布新代次，验证 RT 重挂失败、禁用及恢复后的状态。 */
-    shm_state_t *state = get_shm_state();
-    ASSERT_NE(state, nullptr);
-    char missingName[DIE_ID_LEN];
+    char missingName[SWAP_POOL_NAME_LEN];
     ASSERT_GT(sprintf_s(missingName, sizeof(missingName), "/swap_test_missing_%ld", static_cast<long>(getpid())), 0);
     ASSERT_EQ(swap_hook_reload_pool(), SWAP_POOL_READY);
+
+    EXPECT_EQ(memset_s(state->swap_pool_name, sizeof(state->swap_pool_name), 'x', sizeof(state->swap_pool_name)), 0);
+    state->swap_pool_generation.fetch_add(1);
+    MOCKER(shm_open).expects(exactly(0));
+    EXPECT_EQ(swap_hook_reload_pool(), SWAP_POOL_FAILED);
+    GlobalMockObject::verify();
+    GlobalMockObject::reset();
 
     EXPECT_EQ(strcpy_s(state->swap_pool_name, sizeof(state->swap_pool_name), missingName), 0);
     state->swap_pool_generation.fetch_add(1);
@@ -1134,6 +1162,115 @@ TEST_F(SwapModuleTest, MonitorCmdSeqDedup)
     state->swap_cmd.action = SWAP_ACTION_NONE;
     state->swap_cmd.completed = true;
     EXPECT_EQ(swap_monitor_thread_stop(*monitorSlot), ENPU_SUCCESS);
+}
+
+namespace {
+struct PoolRetryProbe {
+    swap_monitor_thread_t *monitor;
+    int unavailablePolls;
+    int polls = 0;
+    int firstCompletedPoll = 0;
+};
+
+PoolRetryProbe *g_poolRetryProbe = nullptr;
+
+swap_pool_reload_result_t probe_pool_reload()
+{
+    auto &probe = *g_poolRetryProbe;
+    ++probe.polls;
+    /* 每轮在处理命令前取样。第 6 轮首次见到完成，等价于第 5 轮才 ACK。 */
+    if (probe.monitor->shm_state->swap_cmd.completed.load() && probe.firstCompletedPoll == 0) {
+        probe.firstCompletedPoll = probe.polls;
+    }
+    if (probe.polls == 7) {
+        probe.monitor->running.store(false);
+    }
+    return probe.polls <= probe.unavailablePolls ? SWAP_POOL_DEFERRED : SWAP_POOL_READY;
+}
+
+void check_monitor_pool_retry(bool poolRecovers)
+{
+    const int slot = get_registry_slot();
+    ASSERT_GE(slot, 0);
+    ASSERT_LT(slot, MAX_PROCESSES_PER_VNPU);
+    auto state = std::make_unique<shm_state_t>();
+    state->phy_id = kPhyId;
+    state->vnpu_bitmap[0].store(0);
+    state->vnpu_bitmap[1].store(0);
+    vnpu_bitmap_set(state->vnpu_bitmap, kVnpuId);
+    auto &entry = state->entries[kVnpuId];
+    auto &process = entry.processes[slot];
+    constexpr uint64_t bytes = 512;
+    entry.hbm_used.store(bytes);
+    process.hbm_used.store(bytes);
+    process.swap_size.store(bytes);
+    for (auto &peer : entry.processes) {
+        peer.ack_pending_seq.store(0);
+    }
+    const uint64_t previousSeq = get_last_seen_cmd_seq();
+    const uint64_t seq = previousSeq + 1;
+    state->swap_cmd.target_vnpu_id = kVnpuId;
+    state->swap_cmd.action.store(SWAP_ACTION_OUT);
+    state->swap_cmd.completed.store(false);
+    state->swap_cmd.cmd_seq.store(seq);
+    state->swap_cmd.refcount.store(1);
+    state->swap_out_cmd.target_vnpu_id = kVnpuId;
+    state->swap_out_cmd.completed.store(false);
+    process.ack_pending_seq.store(seq);
+
+    char buffer[bytes] = {};
+    std::unique_ptr<swap_executor_t, decltype(&swap_executor_destroy)> executor(swap_executor_create(buffer),
+                                                                                swap_executor_destroy);
+    std::unique_ptr<memory_tracker_t, decltype(&memory_tracker_destroy)> tracker(memory_tracker_create(4),
+                                                                                 memory_tracker_destroy);
+    ASSERT_NE(executor, nullptr);
+    ASSERT_NE(tracker, nullptr);
+    void *ptr = reinterpret_cast<void *>(static_cast<uintptr_t>(0x5500));
+    auto handle = reinterpret_cast<rtDrvMemHandle>(static_cast<uintptr_t>(0x3500));
+    ASSERT_EQ(memory_tracker_add(tracker.get(), ptr, bytes, handle, false), ENPU_SUCCESS);
+    auto *thread = swap_monitor_thread_create(kVnpuId, state.get(), executor.get(), tracker.get(), 1);
+    std::unique_ptr<swap_monitor_thread_t, decltype(&swap_monitor_thread_destroy)> monitor(thread,
+                                                                                           swap_monitor_thread_destroy);
+    ASSERT_NE(monitor, nullptr);
+
+    PoolRetryProbe probe{monitor.get(), poolRecovers ? 4 : 5};
+    g_poolRetryProbe = &probe;
+    MOCKER(swap_hook_reload_pool).stubs().will(invoke(probe_pool_reload));
+    const int started = swap_monitor_thread_start(monitor.get());
+    if (started == ENPU_SUCCESS) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (monitor->running.load() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        EXPECT_EQ(swap_monitor_thread_stop(monitor.get()), ENPU_SUCCESS);
+    }
+    g_poolRetryProbe = nullptr;
+    set_last_seen_cmd_seq(previousSeq);
+    ASSERT_EQ(started, ENPU_SUCCESS);
+
+    EXPECT_EQ(probe.polls, 7);
+    EXPECT_EQ(probe.firstCompletedPoll, 6);
+    EXPECT_TRUE(state->swap_out_cmd.completed.load());
+    EXPECT_EQ(state->swap_cmd.refcount.load(), 0);
+    EXPECT_EQ(process.ack_pending_seq.load(), 0U);
+    EXPECT_EQ(process.swapped.load(), poolRecovers);
+    EXPECT_EQ(process.swap_size.load(), bytes);
+    const uint64_t expectedUsed = poolRecovers ? 0 : bytes;
+    EXPECT_EQ(process.hbm_used.load(), expectedUsed);
+    EXPECT_EQ(entry.hbm_used.load(), expectedUsed);
+    ASSERT_NE(memory_tracker_find(tracker.get(), ptr), nullptr);
+    EXPECT_EQ(memory_tracker_find(tracker.get(), ptr)->is_swapped, poolRecovers);
+}
+} // namespace
+
+TEST_F(SwapModuleTest, MonitorPoolRecoversBeforeRetryLimit)
+{
+    check_monitor_pool_retry(true);
+}
+
+TEST_F(SwapModuleTest, MonitorPoolRetryLimitLeavesHbmUnchanged)
+{
+    check_monitor_pool_retry(false);
 }
 
 TEST_F(SwapModuleTest, MemoryInterceptPassthrough)
