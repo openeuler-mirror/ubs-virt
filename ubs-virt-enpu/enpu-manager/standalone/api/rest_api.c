@@ -1588,11 +1588,12 @@ static char *format_devices_json(enpu_manager_t *mgr)
         uint64_t hbm = atomic_load(&devices[i].allocatable.hbm_quota);
 
         fmt_ret = snprintf_s(json + offset, JSON_BUF_SIZE - offset, JSON_BUF_SIZE - offset - 1,
-                             "{\"phy_id\":%d,\"minor_name\":\"%s\",\"uuid\":\"%s\","
+                             "{\"phy_id\":%d,\"minor_name\":\"%s\",\"uuid\":\"%s\",\"die_id\":\"%s\","
                              "\"aicore_available\":%d,\"hbm_available\":%lu,"
                              "\"vnpu_available\":%d,\"oversub_ratio\":%.2f}",
-                             devices[i].meta.phy_id, devices[i].meta.minor_name, devices[i].meta.uuid, aicore, hbm,
-                             MAX_VNPU_PER_DIE - devices[i].allocatable.vnpu_count, devices[i].oversub_ratio);
+                             devices[i].meta.phy_id, devices[i].meta.minor_name, devices[i].meta.uuid,
+                             devices[i].meta.die_id, aicore, hbm, MAX_VNPU_PER_DIE - devices[i].allocatable.vnpu_count,
+                             devices[i].oversub_ratio);
         if (fmt_ret < 0) {
             goto overflow;
         }

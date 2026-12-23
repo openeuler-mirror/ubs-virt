@@ -340,7 +340,7 @@ sudo curl --unix-socket /run/enpu/enpu-manager.sock http://localhost/api/v1/devi
   curl --unix-socket /run/enpu/enpu-manager.sock http://localhost/api/v1/devices
   ```
 
-  正常返回 JSON，`devices` 数组中应包含每张可用物理卡的 `phy_id / minor_name / aicore_available / hbm_available / oversub_ratio` 等字段。
+  正常返回 JSON，`devices` 数组中应包含每张可用物理卡的 `phy_id / minor_name / uuid / die_id / aicore_available / hbm_available / oversub_ratio` 等字段。
 
 - 分配一个测试 vNPU 验证分配链路：
 
@@ -415,7 +415,7 @@ enpu-cli list
 
 ```bash
 NPU Devices:
-{"devices":[{"phy_id":0,"minor_name":"Ascend0","uuid":"uuid-0","aicore_available":20,"hbm_available":28672,"vnpu_available":124,"oversub_ratio":0.20},{"phy_id":1,"minor_name":"Ascend1","uuid":"uuid-1","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":2,"minor_name":"Ascend2","uuid":"uuid-2","aicore_available":100,"hbm_available":86016,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":3,"minor_name":"Ascend3","uuid":"uuid-3","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":4,"minor_name":"Ascend4","uuid":"uuid-4","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":5,"minor_name":"Ascend5","uuid":"uuid-5","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":6,"minor_name":"Ascend6","uuid":"uuid-6","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":7,"minor_name":"Ascend7","uuid":"uuid-7","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00}]}
+{"devices":[{"phy_id":0,"minor_name":"Ascend0","uuid":"uuid-0","die_id":"14422CC3-2040D918-27A73226-80B40A0A-BB100000","aicore_available":20,"hbm_available":28672,"vnpu_available":124,"oversub_ratio":0.20},{"phy_id":1,"minor_name":"Ascend1","uuid":"uuid-1","die_id":"14422CC3-2040D918-27A73226-80B40A0A-BB100001","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":2,"minor_name":"Ascend2","uuid":"uuid-2","die_id":"14422CC3-2040D918-27A73226-80B40A0A-BB100002","aicore_available":100,"hbm_available":86016,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":3,"minor_name":"Ascend3","uuid":"uuid-3","die_id":"14422CC3-2040D918-27A73226-80B40A0A-BB100003","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":4,"minor_name":"Ascend4","uuid":"uuid-4","die_id":"14422CC3-2040D918-27A73226-80B40A0A-BB100004","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":5,"minor_name":"Ascend5","uuid":"uuid-5","die_id":"14422CC3-2040D918-27A73226-80B40A0A-BB100005","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":6,"minor_name":"Ascend6","uuid":"uuid-6","die_id":"14422CC3-2040D918-27A73226-80B40A0A-BB100006","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00},{"phy_id":7,"minor_name":"Ascend7","uuid":"uuid-7","die_id":"14422CC3-2040D918-27A73226-80B40A0A-BB100007","aicore_available":100,"hbm_available":57344,"vnpu_available":128,"oversub_ratio":0.00}]}
 ```
 
 设备字段含义见下方[查询设备列表](#查询设备列表)。
@@ -843,7 +843,8 @@ curl --unix-socket /run/enpu/enpu-manager.sock http://localhost/api/v1/devices
     {
       "phy_id": 0,
       "minor_name": "Ascend0",
-      "uuid": "14422CC3-...",
+      "uuid": "uuid-0-0",
+      "die_id": "14422CC3-...",
       "aicore_available": 80,
       "hbm_available": 32768,
       "vnpu_available": 63,
@@ -853,6 +854,7 @@ curl --unix-socket /run/enpu/enpu-manager.sock http://localhost/api/v1/devices
 }
 ```
 
+`uuid` 保留原有合成标识。按硬件对账时请使用 `die_id`，其值与同一 `phy_id` 的设备详情接口一致。
 `aicore_available` 为剩余可分配算力配额（百分数），`hbm_available` 为可分配 HBM 配额（MB），
 `vnpu_available` 为剩余可分配 vNPU 数量，`oversub_ratio` 为显存超分比例（例如 0.5 表示允许超分 50%）。
 无设备时返回 `{"devices":[]}`。实际用量及利用率通过 `/api/v1/resources` 查询。
