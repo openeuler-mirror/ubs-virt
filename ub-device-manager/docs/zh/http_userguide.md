@@ -89,7 +89,7 @@ POST /npu/bind
 | `upi` | string | 是 | 十六进制用户隔离标识，范围为 `"0x0001"` ～ `"0x0fff"`。 |
 | `ids` | array[string] | 与 `count` 二选一 | 设备ID列表，不允许重复。 |
 | `count` | integer | 与 `ids` 二选一 | 自动选择的空闲NPU数量，支持1、2、4、8。 |
-| `need_nic` | boolean | 否 | 是否同时申请配套Hi1825网卡VFE，默认false。为true时才允许传入 `mac_list`、`svlan`。 |
+| `need_nic` | boolean | 否 | 是否同时申请配套Hi1825网卡VFE（Virtual Function Entity，虚拟功能实体），默认false。为true时才允许传入 `mac_list`、`svlan`。 |
 | `mac_list` | array[string] | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空数组，数量必须等于NPU数量，地址不能重复。 |
 | `svlan` | integer | 否 | 写入每张配套网卡VFE的 S-VLAN ID，范围 1 ～ 4094，默认1。开启 `need_nic` 时生效。 |
 
@@ -306,7 +306,7 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 
 示例：
 
-一部分内存允许使用宿主NUMA `0,1`，另一部分允许使用 `1,2`。合并去重后， `N={0,1,2}`。
+一部分内存允许使用宿主NUMA `0,1`，另一部分允许使用 `1,2`。合并去重后，`N={0,1,2}`。
 > [!NOTE] 说明
 > 
 > `hugepages/page` 的 `nodeset` 填写虚拟机内部的NUMA编号。

@@ -1,6 +1,6 @@
 # 概述
 
-## 启动optimizer优化器
+## 启动optimizer
 
 ```bash
 ubs-opt-tuner start
@@ -12,7 +12,7 @@ ubs-opt-tuner start
 
 ## 示例
 
-将采集完成的虚拟机性能数据，从虚拟机拷贝到物理机时，执行以下操作获取可优化项：
+将采集完成的虚拟机性能数据，从虚拟机拷贝到物理机时，执行以下操作获取可配置优化项：
 
 ```bash
 ubs-opt-tuner start

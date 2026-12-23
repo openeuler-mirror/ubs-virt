@@ -21,21 +21,31 @@ UBS Optimizer（UB Service Optimizer）是一款面向昇腾虚拟机推理场�
 
 在受支持的 openEuler 主机上，从 `virt-optimizer/` 目录执行构建命令：
 
-```shell
-# Release 构建（默认）并生成 RPM 包
-bash build.sh
+1. Release 构建（默认）并生成 RPM 包
 
-# Debug 构建（包含单元测试目标）并生成 RPM 包
-bash build.sh -t debug
+    ```shell
+    bash build.sh
+    ```
 
-# 清理并重新构建 Release 目录
-bash build.sh -c
+2. Debug 构建（包含单元测试目标）并生成 RPM 包
 
-# 清理并重新构建 Debug 目录
-bash build.sh -t debug -c
-```
+    ```shell
+    bash build.sh -t debug
+    ```
 
-构建说明：
+3. 清理并重新构建 Release 目录
+
+    ```shell
+    bash build.sh -c
+    ```
+
+4. 清理并重新构建 Debug 目录
+
+    ```shell
+    bash build.sh -t debug -c
+    ```
+
+**构建说明**
 
 - Release 构建产物和 `compile_commands.json` 位于 `build/release/`；Debug 对应文件位于 `build/debug/`。
 - 每次成功执行 `build.sh` 后都会调用 `build_rpm.sh`。RPM 包会被复制到 `output/release/` 或 `output/debug/`。
@@ -132,8 +142,8 @@ virt-optimizer/
 
 以下配置键必须在代码、`default_config.json`、`docs/config/配置说明.md` 和测试之间保持同步：
 
-- `sampling_interval`：1～600 秒的整数
-- `bind_port`：1024～49151 的整数
+- `sampling_interval`：1秒 ~ 600 秒的整数
+- `bind_port`：1024 ~ 49151 的整数
 - `vm_name`：虚拟机名称/libvirt 域名
 - `npu_type`：`d802` 或 `d803`
 - `system.ipi_collector`、`system.sched_collector`、`system.numa_collector`：`enable` 或 `disable`
@@ -146,7 +156,7 @@ virt-optimizer/
 - 修改 eBPF 事件结构时，必须确保 BPF C 程序、生成的 skeleton 使用方、`DataTable`、VSOCK 传输、JSON 序列化、分析器和测试之间保持 ABI 兼容。
 - 新增采集器时，应同步更新 `CollectorManager`、`system` 配置结构及默认值、相关文档和 client 测试。
 - 新增分析器或调优器时，应将其接入对应的 analyzer/`OPTEngine`，增加有针对性的 optimizer 测试，并记录所有高权限或持久化系统影响。
-- 修改 CLI 命令、安装路径、配置键、输出路径、依赖或软件包名称时，应在同一改动中同步更新相关 README/文档、构建脚本、RPM spec 和测试。
+- 修改 CLI、安装路径、配置键、输出路径、依赖或软件包名称时，应在同一改动中同步更新相关 README/文档、构建脚本、RPM spec 和测试。
 - 保持 `/var/ubs-opt/data/data.json` 的 JSON Lines 兼容性；不要在没有兼容方案的情况下重命名分析器或外部工具使用的现有字段。
 - 没有明确的安全理由和代码审查，不得削弱编译器或链接器的安全加固参数。
 

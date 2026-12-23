@@ -10,7 +10,7 @@
 
 #### Atlas A2 推理系列产品、Atlas 950 SuperPoD 产品
 
-**表 1 软件版本**
+**表 1软件版本**
 
 | 软件 | 版本 |
 |:-----|:-----|
@@ -39,7 +39,7 @@
     npu-smi info -t device-share -i ${id}
     ```
 
-**表 2 参数说明**
+**表 2参数说明**
 
 |参数|参数选项|说明|
 |:---|:---|:---|
@@ -62,7 +62,7 @@
 npu-smi set -t device-share-cfg-recover -d ${value}
 ```
 
-**表 3 参数说明**
+**表 3参数说明**
 
 |参数|参数选项|说明|
 |:---|:---|:---|
@@ -81,7 +81,7 @@ cd ubs-virt/ubs-virt-enpu/mcs
 
 `MCS`源码的主要目录结构如下所示：
 
-```bash
+```output
 .
 ├── common    // 公共模块：runtime hook框架、显存配额检查（guard_memory）
 ├── scripts   // 存放项目中编译构建使用的cmake脚本文件
@@ -90,7 +90,7 @@ cd ubs-virt/ubs-virt-enpu/mcs
 
 ## 编译
 
-编译需要系统提供 libboundscheck 的头文件和链接库。
+编译需要系统提供libboundscheck的头文件和链接库。
 
 `MCS`在代码仓中提供了统一的编译构建脚本（即`make_build.sh`文件），可以直接执行该脚本文件进行编译构建。
 
@@ -115,7 +115,7 @@ shm-id=11111111-22222222-33333333-44444444-55555555
 vnpu_priority=0
 ```
 
-**表 4 配置项说明**
+**表 4配置项说明**
 
 | 参数 | 是否必填 | 参数选项                                             | 说明                                                       |
 |:-----|:---|:-------------------------------------------------|:---------------------------------------------------------|
@@ -129,7 +129,7 @@ vnpu_priority=0
 > [!NOTE] 说明
 > 需要设置配置文件具有合适的权限，建议为644。
 
-### 启动业务容器（docker方式部署）
+### 启动业务容器（Docker方式部署）
 
 启动业务容器时，需要将NPU设备、驱动、MCS动态库和配置文件挂载到容器，并共享`/dev/shm`（优先级调度依赖POSIX共享内存）。容器启动命令可参考（假如使用第0张NPU卡）：
 
@@ -146,9 +146,10 @@ docker run -it --name=${container_name} \
   ${image_name} /bin/bash
 ```
 
-    注：若启动容器时，不映射ld.so.preload文件时，可通过`export LD_PRELOAD=/opt/enpu/mcs/lib/libmcs.so`命令加载动态库。
+> [!NOTE] 说明
+> 若启动容器，不映射ld.so.preload文件时，可通过`export LD_PRELOAD=/opt/enpu/mcs/lib/libmcs.so`命令加载动态库。
 
-**表 5 参数说明**
+**表 5参数说明**
 
 | 文件/工具 | 路径 |
 |:-----|:-----|
@@ -159,7 +160,7 @@ docker run -it --name=${container_name} \
 
 ### 启动业务，使用MCS服务
 
-- 拉起业务时，可通过环境变量`ENPU_LOG_LEVEL`配置日志级别，例如：
+- 启动业务时，可通过环境变量`ENPU_LOG_LEVEL`配置日志级别，例如：
 
     ```bash
     export ENPU_LOG_LEVEL=3
@@ -175,14 +176,14 @@ docker run -it --name=${container_name} \
 
 ## 环境变量汇总
 
-**表 6 环境变量列表**
+**表 6环境变量列表**
 
 | 环境变量 | 范围 | 默认值 | 说明 |
 |:---------|:-----|:-------|:-----|
 | `LD_PRELOAD` | 运行 | 无 | 预加载MCS动态库`libmcs.so`，使能MCS能力。 |
 | `MCS_CONFIG` | 运行 | `/etc/enpu/mcs/mcs_config.config` | vNPU配置文件路径。 |
 | `ENPU_LOG_LEVEL` | 运行 | `3` | 日志级别，FATAL(0), ERROR(1), WARN(2), INFO(3), DEBUG(4)。 |
-| `MCS_STARVATION_LIMIT` | 运行 | `300` | 反饿死突发上限，高优先级vNPU累计发射指定数量的kernel后，每个普通优先级vNPU可分别放行一个launch，需配置为>=1的整数。 |
+| `MCS_STARVATION_LIMIT` | 运行 | `300` | 反饿死突发上限，高优先级vNPU累计发射指定数量的Kernel后，每个普通优先级vNPU可分别放行一个launch，需配置为>=1的整数。 |
 
 ## 约束
 

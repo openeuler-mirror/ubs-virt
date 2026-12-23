@@ -76,17 +76,17 @@ scripts/
 **禁止以下行为（红线规则）：**
 
 1. **禁止提交敏感信息**
-   - API 密钥、密码、Token、证书私钥
+   - API密钥、密码、Token、证书私钥
    - 数据库连接字符串含凭证
-   - SSH 私钥、GPG 密钥
+   - SSH私钥、GPG密钥
 
 2. **禁止硬编码凭证**
    - 用户名/密码
    - Access Key/Secret Key
-   - 认证 Token
+   - 认证Token
 
 3. **禁止绕过安全检查**
-   - 禁用 SSL/TLS 验证
+   - 禁用SSL/TLS验证
    - 注释或删除安全相关代码
    - 关闭认证/授权机制
    - 绕过内存安全函数（securec.h）

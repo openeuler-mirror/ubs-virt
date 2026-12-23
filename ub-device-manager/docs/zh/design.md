@@ -123,7 +123,7 @@ CLI使用随包提供的静态OpenAPI文件，不会在启动时自动向服务�
 | UBSE库存字段 | UBDM字段 | 用途 |
 | --- | --- | --- |
 | `device_id` | `id` | 用户选择设备，以及构造分配、释放请求。 |
-| `device_type` | `type` | 区分NPU、NIC_PFE（Physical Function Entity，物理功能实体）和NIC_VFE（Virt Function Entity，虚拟功能实体）。 |
+| `device_type` | `type` | 区分NPU、NIC_PFE（Physical Function Entity，物理功能实体）和NIC_VFE（Virtual Function Entity，虚拟功能实体）。 |
 | `guid` | `guid` | 后续hostdev XML中的设备GUID。 |
 | `bus_instance` | `bus_guid` | 判断是否已绑定，或按bus instance定位待释放设备。 |
 | `affinity_devs` | `affinity_devs` | 查找配套NIC_VFE，以及用于确定NUMA亲和关系的P_IDEV。 |

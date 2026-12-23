@@ -292,6 +292,7 @@ When memory binding is configured separately for these nodes, `N` is determined 
 Example:
 
 One portion of memory is allowed to use host NUMA nodes `0,1` and another portion is allowed to use `1,2`. After merging and removing duplicates, `N={0,1,2}`.
+
 > [!NOTE]
 >
 > The `nodeset` of `hugepages/page` is filled with the NUMA node IDs inside the VM.

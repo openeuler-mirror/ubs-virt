@@ -48,7 +48,7 @@ cd ubs-virt/ub-device-manager
 在 `ub-device-manager` 目录执行：
 
 > [!NOTE] 说明
-> 每次构建会清理 `output/` 目录中已有的 `ub-device-manager-*.rpm`文件。如需保留历史产物时，请在构建前进行备份。
+> 每次构建会清理 `output/` 目录中已有的 `ub-device-manager-*.rpm`文件。如需保留历史产物，请在构建前进行备份。
 
 ```bash
 bash build_rpm.sh
@@ -56,13 +56,13 @@ bash build_rpm.sh
 
 构建成功后，终端会显示类似信息：
 
-```text
+```output
 ==== Build finished, RPM located at: ....../ubs-virt/ub-device-manager/output ====
 ```
 
 ## 4. 构建产物
 
-构建完成后，从 `output/` 目录获取用于安装和部署的RPM软件包：
+构建完成后，从 `output/` 目录获取用于安装和部署的RPM：
 
 | 路径 | 产物                                      | 用途 |
 | --- |-----------------------------------------| --- |
