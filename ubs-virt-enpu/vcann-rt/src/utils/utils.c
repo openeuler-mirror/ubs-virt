@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "../include/common.h"
+#include "../include/utils.h"
 
 void *map_share_mem(const char *shmID, size_t size)
 {
@@ -49,6 +50,13 @@ void *map_share_mem(const char *shmID, size_t size)
     return addr_;
 }
 
+void unmap_share_mem(void *addr, size_t size)
+{
+    if (addr != NULL && addr != MAP_FAILED) {
+        munmap(addr, size);
+    }
+}
+
 static bool file_lock_acquire(file_lock *lock, int operation)
 {
     if (!lock) {
@@ -68,7 +76,9 @@ static bool file_lock_acquire(file_lock *lock, int operation)
 
     int ret = flock(lock->fd, operation);
     if (ret != 0) {
-        LOG_ERROR("lock failed, fd %d, errno %s", lock->fd, strerror(errno));
+        char errbuf[128] = {0};
+        (void)strerror_r(errno, errbuf, sizeof(errbuf));
+        LOG_ERROR("lock failed, fd %d, errno %s", lock->fd, errbuf);
         return false;
     }
 
@@ -85,7 +95,7 @@ file_lock file_lock_create(const char *path, int operation)
         return lock;
     }
 
-    lock.fd = open(path, O_CREAT | O_RDONLY, 0);
+    lock.fd = open(path, O_CREAT | O_RDONLY, S_IRUSR | S_IWUSR | S_IRGRP);
     if (lock.fd == -1) {
         LOG_ERROR("file_lock_create: open file failed, path: %s", path);
         return lock;
@@ -111,7 +121,12 @@ static bool file_lock_release(file_lock *lock)
     }
 
     int ret = flock(lock->fd, LOCK_UN);
-    CHECK_COND_RETURN_(ret != 0, false, "unlock failed, fd %d, errno %s.", lock->fd, strerror(errno));
+    if (ret != 0) {
+        char errbuf[128] = {0};
+        (void)strerror_r(errno, errbuf, sizeof(errbuf));
+        LOG_ERROR("unlock failed, fd %d, errno %s.", lock->fd, errbuf);
+        return false;
+    }
 
     lock->held = false;
     return true;
@@ -132,9 +147,23 @@ void file_lock_destroy(file_lock *lock)
     }
 
     if (close(lock->fd) == -1) {
-        LOG_ERROR("close file failed, fd %d, errno is %s", lock->fd, strerror(errno));
+        char errbuf[128] = {0};
+        (void)strerror_r(errno, errbuf, sizeof(errbuf));
+        LOG_ERROR("close file failed, fd %d, errno is %s", lock->fd, errbuf);
     }
 
     lock->fd = -1;
     lock->held = false;
+}
+
+// old = atomic_load(p); if (v > old) atomic_store(p, v); return old;
+uint64_t atomic_fetch_max_uint64(atomic_uint_fast64_t *p, uint64_t v)
+{
+    uint64_t old = atomic_load(p);
+    while (v > old) {
+        if (atomic_compare_exchange_weak(p, &old, v)) {
+            break;
+        }
+    }
+    return old;
 }

@@ -10,6 +10,7 @@ comp.cmake
 coverage.info
 test.info
 output
+.arts
 build
 rpmbuild
 _deps

@@ -4,7 +4,7 @@
 
 UBS VirtAwareSched CLI（vasctl）是提供给用户的命令行工具，以命令、操作指令、操作类型、选项和参数的形式向UBS Virt-awaresched发送请求，并回显操作或查询结果。
 
-> **须知**
+> [!IMPORTANT] 须知
 >
 > vasctl和vas_daemon仅支持root用户。
 
@@ -65,7 +65,7 @@ vasctl [-h | --help] COMMAND TYPE [-h | --help][OPTIONS]
   vasctl COMMAND TYPE -h
   ```
 
-  > **说明**
+  > [!NOTE] 说明
   >
   > 单命令查询会返回该命令的相关参数信息。
 

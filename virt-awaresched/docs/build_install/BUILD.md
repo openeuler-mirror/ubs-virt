@@ -9,7 +9,7 @@ virt-awaresched支持两种方式编译构建：
 ```shell
 git clone https://gitcode.com/openeuler/ubs-virt.git
 # 进入项目目录
-cd virt-awaresched
+cd ubs-virt/virt-awaresched
 ```
 
 ### 构建工具链准备
@@ -26,13 +26,13 @@ virt-awaresched构建依赖信息已经记录在spec文件（virt-awaresched.spe
 
 具体内容如下：
 
-```shell
+```text
 Requires: patch libvirt-devel libboundscheck
 ```
 
 #### 安装依赖
 
-yum命令手动安装
+yum命令手动安装：
 
 ```shell
 sudo yum install patch libvirt-devel libboundscheck -y
@@ -52,9 +52,9 @@ sudo yum install patch libvirt-devel libboundscheck -y
     bash build.sh -D
     ```
 
-### 生成rpm包
+### 生成RPM包
 
-构建项目，并打包成RPM文件输出到项目顶层目录下得output/目录下。
+构建项目，并打包成RPM包输出到项目顶层目录下的output/目录下。
 
 ```shell
 bash build.sh package
@@ -79,6 +79,7 @@ bash build.sh package
 docker pull swr.cn-north-4.myhuaweicloud.com/ubscore/ubs-virt:oe2403-v1
 ```
 
+> [!NOTE] 说明
 > 若返回 `denied` 或 `unauthorized`，请向镜像仓库管理员申请读取权限后重试。
 
 ### 启动构建容器
@@ -92,9 +93,10 @@ docker run -it \
     /bin/bash
 ```
 
-> 源码编译、单元测试不需要将宿主机的 `/lib/modules` 等目录挂载到容器，也不需要额外的内核能力。
->
-> 首次构建 UT 时，构建系统会下载 GoogleTest、MockCpp 及 MockCpp ARM64 补丁，需确保容器可以访问 `cmake/gtest.cmake` 和 `cmake/mockcpp.cmake` 中配置的下载地址。
+> [!NOTE] 说明
+> 
+> * 源码编译、单元测试不需要将宿主机的 `/lib/modules` 等目录挂载到容器，也不需要额外的内核能力。
+> * 首次构建UT时，构建系统会下载GoogleTest、MockCpp及MockCpp ARM64补丁，需确保容器可以访问 `cmake/gtest.cmake` 和 `cmake/mockcpp.cmake` 中配置的下载地址。
 
 ### 在容器内构建
 
@@ -122,9 +124,9 @@ bash build.sh -D
 bash build.sh test
 ```
 
-`bash build.sh test` 会完成 UT 的构建并运行全部用例，无需另行启动容器。
+`bash build.sh test` 会完成UT的构建并运行全部用例，无需另行启动容器。
 
-### 在容器内生成rpm包
+### 在容器内生成RPM包
 
 如需生成RPM包，可执行：
 
@@ -132,4 +134,4 @@ bash build.sh test
 bash build.sh package
 ```
 
-`bash build.sh package`在执行编译的基础上，会额外将编译产物打包生成RPM安装包，产物与方式一"生成rpm包"的产物一致，输出到项目顶层目录的`output/`目录下，即`ubs-virt-awaresched-<version>-<release>.aarch64.rpm`。
+`bash build.sh package`在执行编译的基础上，会额外将编译产物打包生成RPM安装包，产物与方式一“生成RPM包”的产物一致，输出到项目顶层目录的`output/`目录下，即`ubs-virt-awaresched-<version>-<release>.aarch64.rpm`。

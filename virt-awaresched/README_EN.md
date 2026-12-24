@@ -1,5 +1,7 @@
 # Virtual Aware Scheduler
 
+<p> English | <a href="README.md">简体中文</a> </p>
+
 > This project has been open-sourced in the [openEuler](https://www.openeuler.org/) community. You are welcome to use and contribute to it.
 
 ## 📍Overview
@@ -11,7 +13,7 @@ Virtual Aware Scheduler (VSched) is a virtualization scheduling optimization ser
 ### Environment Requirements
 
 - OS: openEuler 24.03 LTS SP2 or later is recommended.
-- Compilation toolchain: CMake ≥ 3.22, GCC ≥ 9.3
+- Compilation toolchain: CMake ≥ 3.22, GCC ≥ 9.3.
 - Dependency library: For details, see [Build Guide](./docs/build_install/BUILD.md).
 
 ### Get Code

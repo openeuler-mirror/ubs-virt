@@ -15,9 +15,12 @@
 #include <gtest/gtest.h>
 #include <runtime/rt.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <mockcpp/mockcpp.hpp>
+#include <string>
 
 #include "acl/acl.h"
 #include "common.h"
@@ -50,6 +53,39 @@ file_lock stub_file_lock_invalid(const char *path, int operation)
     lock.fd = -1;
     lock.held = false;
     return lock;
+}
+
+const char *stub_lock_path_null()
+{
+    return nullptr;
+}
+
+const char *stub_lock_path_no_slash()
+{
+    return "memctl.lock";
+}
+
+const char *stub_lock_path_root_only()
+{
+    return "/memctl.lock";
+}
+
+// 319 chars: longer than FILE_PATH_LEN (256), so strcpy_s must fail.
+const char *stub_lock_path_too_long()
+{
+    static char long_path[320];
+    static bool initialized = false;
+    if (!initialized) {
+        (void)memset(long_path, 'a', sizeof(long_path) - 1);
+        long_path[sizeof(long_path) - 1] = '\0';
+        initialized = true;
+    }
+    return long_path;
+}
+
+const char *stub_lock_path_nested()
+{
+    return "../__build/ut_nested/ut_dir/memctl.lock";
 }
 }
 
@@ -89,48 +125,83 @@ protected:
     int fd_ = -1;
 };
 
-// create_file_lock_base_dir succeeds when system() returns 0.
+// create_file_lock_base_dir succeeds when mkdir() returns 0.
 TEST_F(MemLimiterTest, CreateFileLockBaseDirSuccess)
 {
-    MOCKER(system, int(const char *)).stubs().will(returnValue(0));
+    MOCKER(mkdir, int(const char *, mode_t)).stubs().will(returnValue(0));
     EXPECT_EQ(create_file_lock_base_dir(), ENPU_SUCCESS);
 }
 
 // create_file_lock_base_dir is idempotent: second call also succeeds.
 TEST_F(MemLimiterTest, CreateFileLockBaseDirIdempotent)
 {
-    MOCKER(system, int(const char *)).stubs().will(returnValue(0));
+    MOCKER(mkdir, int(const char *, mode_t)).stubs().will(returnValue(0));
     EXPECT_EQ(create_file_lock_base_dir(), ENPU_SUCCESS);
     EXPECT_EQ(create_file_lock_base_dir(), ENPU_SUCCESS);
 }
 
-// create_file_lock_base_dir fails when system() returns -1 and errno != EEXIST.
+// create_file_lock_base_dir fails when mkdir() returns -1 and errno != EEXIST.
 TEST_F(MemLimiterTest, CreateFileLockBaseDirFailure)
 {
-    MOCKER(system, int(const char *)).stubs().will(returnValue(-1));
+    MOCKER(mkdir, int(const char *, mode_t)).stubs().will(returnValue(-1));
     errno = EACCES;
     EXPECT_EQ(create_file_lock_base_dir(), ENPU_FAIL);
 }
 
-// create_file_lock_base_dir treats EEXIST as benign even when system() returns -1.
-TEST_F(MemLimiterTest, CreateFileLockBaseDirRetFailErrnoEexist)
+class MemLimiterLockDirectoryTest : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        // Start at a private relative directory so the workspace's permissions do not affect the test.
+        ASSERT_NE(mkdtemp(parent_), nullptr);
+        dir_ = std::string(parent_) + "/vcann-rt";
+        path_ = dir_ + "/memctl.lock";
+        MOCKER(lock_path).stubs().will(returnValue(path_.c_str()));
+    }
+
+    void TearDown() override
+    {
+        GlobalMockObject::reset();
+        if (!dir_.empty()) {
+            if (rmdir(dir_.c_str()) != 0) {
+                EXPECT_EQ(errno, ENOENT);
+            }
+            EXPECT_EQ(rmdir(parent_), 0);
+        }
+    }
+
+    char parent_[sizeof("lock_dir_XXXXXX")] = "lock_dir_XXXXXX";
+    std::string dir_;
+    std::string path_;
+};
+
+TEST_F(MemLimiterLockDirectoryTest, AcceptsExistingTrustedDirectories)
 {
-    MOCKER(system, int(const char *)).stubs().will(returnValue(-1));
-    errno = EEXIST;
+    ASSERT_EQ(mkdir(dir_.c_str(), 0750), 0);
     EXPECT_EQ(create_file_lock_base_dir(), ENPU_SUCCESS);
+}
+
+TEST_F(MemLimiterLockDirectoryTest, RejectsWritableDirectories)
+{
+    ASSERT_EQ(create_file_lock_base_dir(), ENPU_SUCCESS);
+    ASSERT_EQ(chmod(dir_.c_str(), 0770), 0);
+    EXPECT_EQ(create_file_lock_base_dir(), ENPU_FAIL);
+    ASSERT_EQ(chmod(dir_.c_str(), 0750), 0);
+    ASSERT_EQ(chmod(parent_, 0702), 0);
+    EXPECT_EQ(create_file_lock_base_dir(), ENPU_FAIL);
 }
 
 // memory_limiter_init returns ENPU_SUCCESS on mkdir success.
 TEST_F(MemLimiterTest, MemoryLimiterInitSuccess)
 {
-    MOCKER(system, int(const char *)).stubs().will(returnValue(0));
+    MOCKER(mkdir, int(const char *, mode_t)).stubs().will(returnValue(0));
     EXPECT_EQ(memory_limiter_init(), ENPU_SUCCESS);
 }
 
 // memory_limiter_init propagates create_file_lock_base_dir failure.
 TEST_F(MemLimiterTest, MemoryLimiterInitPropagatesFailure)
 {
-    MOCKER(system, int(const char *)).stubs().will(returnValue(-1));
+    MOCKER(mkdir, int(const char *, mode_t)).stubs().will(returnValue(-1));
     errno = EACCES;
     EXPECT_EQ(memory_limiter_init(), ENPU_FAIL);
 }
@@ -181,7 +252,7 @@ TEST_F(MemLimiterTest, GuardMemorySuccess)
 {
     MOCKER(get_mem_used, int(size_t *)).stubs().will(invoke(stub_get_mem_used_setter));
     g_mock_mem_used_value = 512 * MB_TO_B;
-    EXPECT_EQ(guard_memory(1024), ENPU_SUCCESS);
+    EXPECT_EQ(guard_memory(1024, false), ENPU_SUCCESS);
 }
 
 // guard_memory accepts zero-size allocation even if already at quota.
@@ -189,7 +260,7 @@ TEST_F(MemLimiterTest, GuardMemoryZeroSize)
 {
     MOCKER(get_mem_used, int(size_t *)).stubs().will(invoke(stub_get_mem_used_setter));
     g_mock_mem_used_value = get_mem_limit_quota();
-    EXPECT_EQ(guard_memory(0), ENPU_SUCCESS);
+    EXPECT_EQ(guard_memory(0, false), ENPU_SUCCESS);
 }
 
 // guard_memory returns ACL_ERROR_STORAGE_OVER_LIMIT when one byte over quota.
@@ -197,14 +268,14 @@ TEST_F(MemLimiterTest, GuardMemoryOverQuota)
 {
     MOCKER(get_mem_used, int(size_t *)).stubs().will(invoke(stub_get_mem_used_setter));
     g_mock_mem_used_value = get_mem_limit_quota();
-    EXPECT_EQ(guard_memory(1), ACL_ERROR_STORAGE_OVER_LIMIT);
+    EXPECT_EQ(guard_memory(1, false), ACL_ERROR_STORAGE_OVER_LIMIT);
 }
 
 // guard_memory returns ACL_ERROR_FAILURE when file lock cannot be created.
 TEST_F(MemLimiterTest, GuardMemoryLockFails)
 {
     MOCKER(file_lock_create).stubs().will(invoke(stub_file_lock_invalid));
-    EXPECT_EQ(guard_memory(1024), ACL_ERROR_FAILURE);
+    EXPECT_EQ(guard_memory(1024, false), ACL_ERROR_FAILURE);
 }
 
 // guard_memory returns ACL_ERROR_STORAGE_OVER_LIMIT when DCMI fails.
@@ -214,7 +285,7 @@ TEST_F(MemLimiterTest, GuardMemoryDcmiFails)
     g_mock_mem_used_value = 0;
     g_mock_mem_used_return = -1;
     g_mock_mem_used_errno = EIO;
-    EXPECT_EQ(guard_memory(1024), ACL_ERROR_STORAGE_OVER_LIMIT);
+    EXPECT_EQ(guard_memory(1024, false), ACL_ERROR_STORAGE_OVER_LIMIT);
 }
 
 // memory_check returns true when both used and requested are zero.
@@ -240,7 +311,7 @@ TEST_F(MemLimiterTest, GuardMemoryAtBoundary)
     MOCKER(get_mem_used, int(size_t *)).stubs().will(invoke(stub_get_mem_used_setter));
     size_t half = get_mem_limit_quota() / 2;
     g_mock_mem_used_value = half;
-    EXPECT_EQ(guard_memory(half), ENPU_SUCCESS);
+    EXPECT_EQ(guard_memory(half, false), ENPU_SUCCESS);
 }
 
 // guard_memory releases the file lock after returning ACL_ERROR_STORAGE_OVER_LIMIT.
@@ -248,7 +319,7 @@ TEST_F(MemLimiterTest, GuardMemoryReleasesLockOnFailure)
 {
     MOCKER(get_mem_used, int(size_t *)).stubs().will(invoke(stub_get_mem_used_setter));
     g_mock_mem_used_value = get_mem_limit_quota();
-    EXPECT_EQ(guard_memory(1), ACL_ERROR_STORAGE_OVER_LIMIT);
+    EXPECT_EQ(guard_memory(1, false), ACL_ERROR_STORAGE_OVER_LIMIT);
     // If the lock was leaked, LOCK_NB would fail with EWOULDBLOCK.
     file_lock probe = file_lock_create(stub_lock_path(), LOCK_EX | LOCK_NB);
     EXPECT_TRUE(file_lock_isvalid(&probe));
@@ -260,7 +331,7 @@ TEST_F(MemLimiterTest, GuardMemoryReleasesLockOnSuccess)
 {
     MOCKER(get_mem_used, int(size_t *)).stubs().will(invoke(stub_get_mem_used_setter));
     g_mock_mem_used_value = 0;
-    EXPECT_EQ(guard_memory(1024), ENPU_SUCCESS);
+    EXPECT_EQ(guard_memory(1024, false), ENPU_SUCCESS);
     file_lock probe = file_lock_create(stub_lock_path(), LOCK_EX | LOCK_NB);
     EXPECT_TRUE(file_lock_isvalid(&probe));
     file_lock_destroy(&probe);
@@ -269,7 +340,7 @@ TEST_F(MemLimiterTest, GuardMemoryReleasesLockOnSuccess)
 // create_file_lock_base_dir returns ENPU_SUCCESS even if a previous call set errno.
 TEST_F(MemLimiterTest, CreateFileLockBaseDirResetsErrno)
 {
-    MOCKER(system, int(const char *)).stubs().will(returnValue(0));
+    MOCKER(mkdir, int(const char *, mode_t)).stubs().will(returnValue(0));
     errno = EIO;
     EXPECT_EQ(create_file_lock_base_dir(), ENPU_SUCCESS);
 }

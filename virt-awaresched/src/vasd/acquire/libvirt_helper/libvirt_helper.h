@@ -87,6 +87,7 @@ public:
 
 private:
     static constexpr uint16_t retryInterval = 5 * MSECS_PER_SEC; // The interval for timed reconnection is 5 seconds.
+    static constexpr uint32_t MAX_VCPU_NUM = 4096;
     static std::mutex dataMutex_;
     static VmInfoMap vmInfoMapCache;
 

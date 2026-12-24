@@ -105,6 +105,10 @@ VasRet LibvirtHelper::GetVmInfoList(VmInfoMap &vmInfoMap)
 VasRet LibvirtHelper::GetDomainConnByUUID(const std::string &uuid, virDomainPtr &domainConn) const
 {
     std::lock_guard<std::mutex> lock(virConnectMutex_);
+    if (!virConnect) {
+        LOG_ERROR("Libvirt connect is not ready. uuid=" + uuid);
+        return VAS_ERROR;
+    }
     domainConn = virDomainLookupByUUIDString(virConnect, uuid.c_str());
     if (!domainConn) {
         LOG_ERROR("Get domain connect by uuid failed. uuid=" + uuid);
@@ -183,6 +187,10 @@ VasRet LibvirtHelper::RunEventDefaultImpl(const virConnectDomainEventCallback &E
 VasRet LibvirtHelper::RegisterDomainEvent(const virConnectDomainEventCallback &EventCallback) const
 {
     std::lock_guard<std::mutex> lock(virConnectMutex_);
+    if (!virConnect) {
+        LOG_ERROR("Libvirt connect is not ready, domain event registry failed.");
+        return VAS_ERROR;
+    }
     void *opaque = nullptr;
     if (const int virRet = virConnectDomainEventRegister(virConnect, EventCallback, opaque, nullptr);
         isIntInvalid(virRet)) {
@@ -359,7 +367,7 @@ bool LibvirtHelper::IsReschedSkippedDomain(virDomainPtr domain)
             return true;
         }
         // Filter vcpu bind by numa
-        if (!VasdArgParse::rangeAffinity && !IsVcpuPinNuma(locationSet)) {
+        if (!VasdArgParse::IsRangeAffinity() && !IsVcpuPinNuma(locationSet)) {
             LOG_DEBUG("The vCPU range spans NUMA.");
             return true;
         }
@@ -450,9 +458,13 @@ VasRet LibvirtHelper::GetDomainInfo(virDomainPtr domain, virDomainInfo &virDomai
  */
 VasRet LibvirtHelper::GetVmVcpuInfo(virDomainPtr domain, const int &nrVcpu, std::map<uint16_t, DynamicBitset> &vcpuMaps)
 {
+    if (nrVcpu <= 0 || static_cast<uint32_t>(nrVcpu) > MAX_VCPU_NUM) {
+        LOG_WARN("Invalid vcpu number. nrVcpu=" + std::to_string(nrVcpu));
+        return VAS_ERROR;
+    }
     std::vector<virVcpuInfo> virVcpuInfos(nrVcpu);
     uint16_t cpuMapLen = (CpuHelper::MAX_CPU_NUM + 7) / BYTE;
-    std::vector<unsigned char> cpuMaps(nrVcpu * cpuMapLen);
+    std::vector<unsigned char> cpuMaps(static_cast<size_t>(nrVcpu) * cpuMapLen);
 
     // Get vcpu list
     int vcpuCount = virDomainGetVcpus(domain, virVcpuInfos.data(), nrVcpu, cpuMaps.data(), cpuMapLen);
@@ -460,7 +472,7 @@ VasRet LibvirtHelper::GetVmVcpuInfo(virDomainPtr domain, const int &nrVcpu, std:
         LOG_WARN("Get vcpus failed, vcpuCount=" + std::to_string(vcpuCount) + ", nrVcpu=" + std::to_string(nrVcpu));
         return VAS_ERROR;
     }
-    cpuMaps = std::vector<unsigned char>(nrVcpu * cpuMapLen);
+    cpuMaps = std::vector<unsigned char>(static_cast<size_t>(nrVcpu) * cpuMapLen);
     // Get vcpu pin info
     vcpuCount =
         virDomainGetVcpuPinInfo(domain, nrVcpu, cpuMaps.data(), cpuMapLen,
@@ -641,6 +653,10 @@ VasRet LibvirtHelper::CheckWithReconnect()
 VasRet LibvirtHelper::GetDomainList(virDomainPtr *&domains, int &numDomains) const
 {
     std::lock_guard<std::mutex> lock(virConnectMutex_);
+    if (!virConnect) {
+        LOG_ERROR("Libvirt connect is not ready, get vm domain list failed.");
+        return VAS_ERROR;
+    }
     numDomains =
         virConnectListAllDomains(virConnect, &domains, virConnectListAllDomainsFlags::VIR_CONNECT_LIST_DOMAINS_ACTIVE);
     if (numDomains < 0 || !domains) {
