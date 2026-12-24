@@ -12,6 +12,8 @@ vCANN-RT: ubs-virt-enpu enables soft allocation of NPU compute capabilities, and
 
 enpu-manager: the management process of ubs-virt-enpu for NPU graphics memory swap (oversubscription) services, which works with vCANN-RT to swap cold models out/in and improve graphics memory utilization.
 
+![enpu-manager.png](enpu-manager.png)
+
 ## Instruction
 
 vCANN-RT: [vCANN-RT Instruction](./vcann-rt/README.md)
