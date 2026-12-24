@@ -25,6 +25,7 @@ BuildRequires:  systemd
 BuildRequires:  cjson-devel
 BuildRequires:  libboundscheck
 Requires:       cjson
+Requires:       libboundscheck
 Requires(post): systemd
 Requires(preun): systemd
 Requires(postun): systemd

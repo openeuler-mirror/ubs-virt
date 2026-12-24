@@ -76,7 +76,7 @@ bash deploy/build_rpm.sh
 
 该脚本在 Git 工作区中归档 `enpu-manager`、`vcann-rt` 和 `common`，依次编译 `core`、`standalone` 和 `vcann-rt`，并将产物打进同一个 RPM。如需自定义部署 CANN 和 Driver 路径时，请参见[环境变量汇总](#环境变量汇总)。
 
-产物：`rpmbuild/RPMS/<arch>/enpu-manager-<version>-<release>.<arch>.rpm`。
+产物：`rpmbuild/RPMS/$(uname -m)/enpu-manager-<version>-<release>.$(uname -m).rpm`。
 
 ### 方式二：源码分步编译（开发调试）
 
@@ -121,33 +121,33 @@ bash make_build.sh
 | `enpu-monitor` | `/opt/enpu/vcann-rt/tools/` | 沿用编译产物权限（当前为 0500） |
 | 状态 / 日志目录 | `/var/lib/enpu-manager/`、`/var/log/enpu-manager/` | 0700 |
 
-RPM 中的 `libvruntime.so` 归 `root:root` 所有。按当前构建权限，非 root 用户无法直接预加载这份库；开发调试可使用下文的手动安装方式为业务用户提供可读的库。可用 `rpm -qplv rpmbuild/RPMS/<arch>/enpu-manager-*.rpm` 核对实际 RPM 中各文件的权限。
+RPM 中的 `libvruntime.so` 归 `root:root` 所有。按当前构建权限，非 root 用户无法直接预加载这份库；开发调试可使用下文的手动安装方式为业务用户提供可读的库。可用 `rpm -qplv rpmbuild/RPMS/$(uname -m)/enpu-manager-*.rpm` 核对实际 RPM 中各文件的权限。
 
 RPM 安装的 systemd 服务通过 `LD_LIBRARY_PATH` 加载 `/opt/enpu/enpu-manager/lib` 中的核心库。
 
 ```shell
-sudo dnf install rpmbuild/RPMS/<arch>/enpu-manager-*.rpm
-# 或
-sudo rpm -ivh rpmbuild/RPMS/<arch>/enpu-manager-*.rpm
+sudo yum install ./rpmbuild/RPMS/$(uname -m)/enpu-manager-*.rpm
 ```
+
+如果目录中有多个版本，请指定要安装的 RPM 文件名。只要已启用的软件源可访问并提供所需依赖，YUM 就会自动下载并安装缺少的依赖包（如 `libboundscheck` 和 `cjson`）。
 
 RPM 安装会部署上表中的文件，并通过 `%systemd_post` 和 `ldconfig` 处理服务注册和库缓存。部署环境与包内路径一致时，无需手动设置 `LD_LIBRARY_PATH`。如需选择其他版本，请参见[指定 CANN 运行时版本](#select-cann-runtime)。
 
-离线安装时，如果依赖已经装齐，可以执行 `sudo dnf --disablerepo='*' install rpmbuild/RPMS/<arch>/enpu-manager-*.rpm`，文件名按实际包修改。该选项仅对本次命令生效，可避免等待软件源刷新。
+离线安装时，如果依赖已经装齐，可以执行 `sudo yum --disablerepo='*' install ./rpmbuild/RPMS/$(uname -m)/enpu-manager-*.rpm`。该选项仅对本次命令生效，可避免等待软件源刷新。
 
 如需从源码自行打包，请参见[构建一体化 RPM 包](#编译)。
 
 #### 升级与同版本重装
 
-升级前停止使用当前 vCANN-RT 的业务。下面以 `1.0.0-2.aarch64` 为例，请替换为实际 RPM 文件名。使用 DNF 或 RPM，任选一种：
+升级前停止使用当前 vCANN-RT 的业务。下面以 `1.0.0-2` 为例，请替换为实际 RPM 文件名。使用 DNF 或 RPM，任选一种：
 
 ```shell
-sudo dnf upgrade rpmbuild/RPMS/<arch>/enpu-manager-1.0.0-2.aarch64.rpm
+sudo dnf upgrade rpmbuild/RPMS/$(uname -m)/enpu-manager-1.0.0-2.$(uname -m).rpm
 # 或者在依赖已就绪时直接升级本地包
-sudo rpm -Uvh rpmbuild/RPMS/<arch>/enpu-manager-1.0.0-2.aarch64.rpm
+sudo rpm -Uvh rpmbuild/RPMS/$(uname -m)/enpu-manager-1.0.0-2.$(uname -m).rpm
 ```
 
-需要覆盖安装同版本号的本地包时，执行 `sudo rpm -Uvh --replacepkgs rpmbuild/RPMS/<arch>/enpu-manager-1.0.0-1.aarch64.rpm`。升级时，RPM 会尝试重启原本正在运行的服务。对于单独挂载 `libvruntime.so` 文件的容器，升级后重新创建容器再启动业务，以便加载与宿主机 manager 同版本的 RT。
+需要覆盖安装同版本号的本地包时，执行 `sudo rpm -Uvh --replacepkgs rpmbuild/RPMS/$(uname -m)/enpu-manager-1.0.0-1.$(uname -m).rpm`。升级时，RPM 会尝试重启原本正在运行的服务。对于单独挂载 `libvruntime.so` 文件的容器，升级后重新创建容器再启动业务，以便加载与宿主机 manager 同版本的 RT。
 
 主配置 `/etc/enpu/enpu-manager.conf` 使用 `%config(noreplace)`。如果现场配置修改过，且新版默认配置与旧版默认配置、现场配置都不同，RPM 会保留现场配置，把新版默认配置写到 `/etc/enpu/enpu-manager.conf.rpmnew`。服务仍读取正式配置，可对比后按需合并新配置项。
 
