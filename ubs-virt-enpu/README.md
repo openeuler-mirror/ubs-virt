@@ -14,6 +14,7 @@ ubs-virt-enpu提供NPU分时/分核算力切分、vNPU资源管理和显存超�
 > vCANN-RT和MCS为两种不同的算力切分方案，部署时只能二选一；当前eNPU Manager仅支持配合vCANN-RT使用，暂不支持MCS模式。
 
 ![enpu-manager.png](enpu-manager.png)
+
 ## 使用说明
 
 1. vCANN-RT: [vCANN-RT使用说明](./vcann-rt/README.md)
