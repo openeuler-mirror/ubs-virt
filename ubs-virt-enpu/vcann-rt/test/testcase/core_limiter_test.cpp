@@ -27,6 +27,7 @@
 #include "log.h"
 #include "mem_limiter.h"
 #include "npu_manager.h"
+#include "runtime_hook.h"
 #include "runtime_stub.h"
 #include "securec.h"
 #include "stream_drain.h"
@@ -151,6 +152,122 @@ TEST_F(CoreLimiterTest, remove_stream_basic)
     EXPECT_EQ(hashmap_contains(stream_map, stm), 0);
 }
 
+TEST_F(CoreLimiterTest, ContextTeardownClearsAllCachedStreamsOnlyOnSuccess)
+{
+    auto fail = +[](aclrtContext) -> aclError {
+        return ACL_ERROR_INVALID_PARAM;
+    };
+    auto success = +[](aclrtContext) -> aclError {
+        return ACL_RT_SUCCESS;
+    };
+    auto context = reinterpret_cast<aclrtContext>(0x4001);
+    auto first = reinterpret_cast<rtStream_t>(0x4101);
+    auto second = reinterpret_cast<rtStream_t>(0x4102);
+    ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+    restore_streams(first);
+    restore_streams(second);
+    EXPECT_EQ(destroy_tracked_context(context, nullptr), ACL_ERROR_FAILURE);
+    EXPECT_EQ(destroy_tracked_context(context, fail), ACL_ERROR_INVALID_PARAM);
+    EXPECT_EQ(g_cache_streams.num_streams, 2);
+    EXPECT_TRUE(hashmap_contains(stream_map, first));
+    EXPECT_TRUE(hashmap_contains(stream_map, second));
+    EXPECT_EQ(destroy_tracked_context(context, success), ACL_RT_SUCCESS);
+    EXPECT_FALSE(hashmap_contains(stream_map, first));
+    EXPECT_FALSE(hashmap_contains(stream_map, second));
+    EXPECT_EQ(g_cache_streams.num_streams, 0);
+    restore_streams(second);
+    EXPECT_EQ(g_cache_streams.num_streams, 1);
+    EXPECT_TRUE(hashmap_contains(stream_map, second));
+    remove_stream(nullptr, second);
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
+TEST_F(CoreLimiterTest, ContextTeardownBlocksAllStreamsAndResumesAfterFailure)
+{
+    static int syncCount;
+    auto sync = +[](rtStream_t) -> rtError_t {
+        ++syncCount;
+        return RT_ERROR_NONE;
+    };
+    auto destroy = +[](aclrtContext) -> aclError {
+        bool complete = true;
+        scheduler_drain_turn(atomic_load(&g_vnpu_sched_context->vnpu_schedule_turn[g_vnpu_id]), &complete);
+        EXPECT_FALSE(complete);
+        EXPECT_EQ(syncCount, 0);
+        EXPECT_EQ(g_cache_streams.num_streams, 2);
+        return ACL_ERROR_INVALID_PARAM;
+    };
+    ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+    int owner = atomic_exchange(&g_vnpu_sched_context->owner, static_cast<int>(g_vnpu_id));
+    bool locking = atomic_exchange(&g_sched_locking, false);
+    auto &synchronize = rt_library_entry[HOOK_rtStreamSynchronize].func_ptr;
+    auto savedSync = synchronize;
+    synchronize = reinterpret_cast<void *>(sync);
+    syncCount = 0;
+    restore_streams(reinterpret_cast<rtStream_t>(0x4202));
+    restore_streams(reinterpret_cast<rtStream_t>(0x4201));
+    auto context = reinterpret_cast<aclrtContext>(0x4001);
+    EXPECT_EQ(destroy_tracked_context(context, destroy), ACL_ERROR_INVALID_PARAM);
+    bool complete = false;
+    scheduler_drain_turn(atomic_load(&g_vnpu_sched_context->vnpu_schedule_turn[g_vnpu_id]), &complete);
+    EXPECT_EQ(syncCount, 2);
+    EXPECT_EQ(g_cache_streams.num_streams, 0);
+    synchronize = savedSync;
+    atomic_store(&g_sched_locking, locking);
+    atomic_store(&g_vnpu_sched_context->owner, owner);
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
+TEST_F(CoreLimiterTest, DeviceTeardownInvalidatesStreamsOnlyAfterSuccessfulReset)
+{
+    auto stream = reinterpret_cast<rtStream_t>(0x1014);
+    auto reset = +[](int32_t) -> aclError {
+        return ACL_RT_SUCCESS;
+    };
+    auto fail = +[](int32_t) -> aclError {
+        return ACL_ERROR_INVALID_PARAM;
+    };
+    ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+    restore_streams(stream);
+    EXPECT_EQ(run_device_teardown(0, nullptr), ACL_ERROR_FAILURE);
+    EXPECT_EQ(run_device_teardown(1, reset), ACL_RT_SUCCESS);
+    EXPECT_EQ(run_device_teardown(0, fail), ACL_ERROR_INVALID_PARAM);
+    EXPECT_TRUE(hashmap_contains(stream_map, stream));
+    EXPECT_EQ(run_device_teardown(0, reset), ACL_RT_SUCCESS);
+    EXPECT_FALSE(hashmap_contains(stream_map, stream));
+    EXPECT_EQ(g_cache_streams.num_streams, 0);
+    restore_streams(stream);
+    EXPECT_TRUE(hashmap_contains(stream_map, stream));
+    remove_stream(nullptr, stream);
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
+TEST_F(CoreLimiterTest, NestedResetKeepsDrainBlockedUntilOuterTeardownReturns)
+{
+    auto teardown = +[](int32_t device) -> aclError {
+        auto nested = +[](int32_t) -> aclError {
+            return ACL_RT_SUCCESS;
+        };
+        EXPECT_EQ(run_device_teardown(device, nested), ACL_RT_SUCCESS);
+        auto stream = reinterpret_cast<rtStream_t>(0x1015);
+        restore_streams(stream);
+        bool complete = true;
+        scheduler_drain_turn(atomic_load(&g_vnpu_sched_context->vnpu_schedule_turn[g_vnpu_id]), &complete);
+        EXPECT_FALSE(complete);
+        EXPECT_TRUE(atomic_load(&g_sched_locking));
+        EXPECT_TRUE(hashmap_contains(stream_map, stream));
+        return ACL_RT_SUCCESS;
+    };
+    ASSERT_EQ(pthread_mutex_lock(&g_sched_mutex), 0);
+    int owner = atomic_exchange(&g_vnpu_sched_context->owner, static_cast<int>(g_vnpu_id));
+    bool locking = atomic_exchange(&g_sched_locking, false);
+    EXPECT_EQ(run_device_teardown(0, teardown), ACL_RT_SUCCESS);
+    EXPECT_EQ(g_cache_streams.num_streams, 0);
+    atomic_store(&g_sched_locking, locking);
+    atomic_store(&g_vnpu_sched_context->owner, owner);
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
 TEST_F(CoreLimiterTest, StreamDestroyRetainsTrackingOnDrainFailure)
 {
     rtStream_t stream = reinterpret_cast<rtStream_t>(0x1010);
@@ -263,6 +380,7 @@ TEST_F(CoreLimiterTest, StreamDestroyPreservesCaptureOnReusedHandle)
 // remove_stream on a non-cached stream is a silent no-op.
 TEST_F(CoreLimiterTest, remove_stream_not_in_cache)
 {
+    MOCKER(hashmap_remove).expects(never());
     void *stm = reinterpret_cast<void *>(0x1004);
     g_cache_streams.num_streams = 0;
     remove_stream(NULL, stm);

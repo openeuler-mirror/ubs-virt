@@ -585,7 +585,13 @@ typedef void *rtCmoDesc_t;
     RUNTIME_FUNCTION_ENTRY(rtsStreamBeginTaskUpdate, rtStream_t stm, rtTaskGrp_t handle)                               \
     RUNTIME_FUNCTION_ENTRY(aclmdlRICaptureTaskUpdateBeginImpl, aclrtStream stream, aclrtTaskGrp handle)                \
     RUNTIME_FUNCTION_ENTRY(rtsStreamEndTaskUpdate, rtStream_t stm)                                                     \
-    RUNTIME_FUNCTION_ENTRY(aclmdlRICaptureTaskUpdateEndImpl, aclrtStream stream)
+    RUNTIME_FUNCTION_ENTRY(aclmdlRICaptureTaskUpdateEndImpl, aclrtStream stream)                                       \
+    RUNTIME_FUNCTION_ENTRY(aclrtDestroyStreamForce, aclrtStream stream)                                                \
+    RUNTIME_FUNCTION_ENTRY(aclrtResetDevice, int32_t deviceId)                                                         \
+    RUNTIME_FUNCTION_ENTRY(aclrtResetDeviceForce, int32_t deviceId)                                                    \
+    RUNTIME_FUNCTION_ENTRY(rtDeviceReset, int32_t deviceId)                                                            \
+    RUNTIME_FUNCTION_ENTRY(aclFinalize, void)                                                                          \
+    RUNTIME_FUNCTION_ENTRY(aclrtDestroyContext, aclrtContext context)
 
 #define RUNTIME_FUNCTION_ENTRY(name, ...) rtError_t name(__VA_ARGS__);
 RUNTIME_FUNCTION_LIST

@@ -51,6 +51,47 @@ void pre_rt_init(void)
     pthread_once(&pre_rt_init_flag, load_rt_libraries);
 }
 
+RUNTIME_HOOK_DEFINE(aclrtDestroyContext, aclrtContext context)
+{
+    pre_rt_init();
+    LOG_DEBUG("[DRAIN] Enter aclrtDestroyContext");
+    return destroy_tracked_context(context, RUNTIME_FIND_ENTRY(rt_library_entry, aclrtDestroyContext));
+}
+
+RUNTIME_HOOK_DEFINE(aclrtResetDevice, int32_t deviceId)
+{
+    pre_rt_init();
+    LOG_DEBUG("[DRAIN] Enter aclrtResetDevice device=%d", deviceId);
+    return run_device_teardown(deviceId, RUNTIME_FIND_ENTRY(rt_library_entry, aclrtResetDevice));
+}
+
+RUNTIME_HOOK_DEFINE(aclrtResetDeviceForce, int32_t deviceId)
+{
+    pre_rt_init();
+    LOG_DEBUG("[DRAIN] Enter aclrtResetDeviceForce device=%d", deviceId);
+    return run_device_teardown(deviceId, RUNTIME_FIND_ENTRY(rt_library_entry, aclrtResetDeviceForce));
+}
+
+RUNTIME_HOOK_DEFINE(rtDeviceReset, int32_t deviceId)
+{
+    pre_rt_init();
+    LOG_DEBUG("[DRAIN] Enter rtDeviceReset device=%d", deviceId);
+    return run_device_teardown(deviceId, RUNTIME_FIND_ENTRY(rt_library_entry, rtDeviceReset));
+}
+
+static aclError finalize_runtime(int32_t unused)
+{
+    (void)unused;
+    return RUNTIME_HOOK_CALL(rt_library_entry, aclFinalize);
+}
+
+RUNTIME_HOOK_DEFINE(aclFinalize, void)
+{
+    pre_rt_init();
+    LOG_DEBUG("[DRAIN] Enter aclFinalize");
+    return run_device_teardown(0, finalize_runtime);
+}
+
 RUNTIME_HOOK_DEFINE(rtSetDevice, int32_t devId)
 {
     int res = log_init();

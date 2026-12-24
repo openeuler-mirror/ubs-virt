@@ -213,6 +213,17 @@ RUNTIME_HOOK_DEFINE(aclrtDestroyStream, aclrtStream stream)
     return destroy_tracked_stream(stream, destroy_acl_stream);
 }
 
+static aclError destroy_acl_stream_force(rtStream_t stream)
+{
+    return RUNTIME_HOOK_CALL(rt_library_entry, aclrtDestroyStreamForce, stream);
+}
+
+RUNTIME_HOOK_DEFINE(aclrtDestroyStreamForce, aclrtStream stream)
+{
+    pre_rt_init();
+    return destroy_tracked_stream(stream, destroy_acl_stream_force);
+}
+
 RUNTIME_HOOK_DEFINE(rtsNotifyCreate, rtNotify_t *notify, uint64_t flag)
 {
     LOG_DEBUG("Hook init rtsNotifyCreate.");
