@@ -86,12 +86,12 @@ systemctl status vas-daemon
         linux /vmlinuz-6.6.0-98.0.0.103.oe2403sp2.aarch64 root=/dev/mapper/openeuler-root ...... console=tty0 dynamic_affinity-enable
         ```
 
-  3. 按“Esc”键，输入“:wq!”，按“Enter”保存并推出编辑。重启操作系统后明明行参数配置生效。
+  3. 按“Esc”键，输入“:wq!”，按“Enter”保存并退出编辑。重启操作系统后命令行参数配置生效。
 
 - 选核范围决策<br>
   DA_UTIL_TASKGROUP开关控制动态亲和CPU利用率阈值策略，默认开启。配置说明如表格所示。
 
   | 配置项 | 执行命令                                                        | 说明                                                                                                            |
   |:----|:------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------|
-  | 开启  | echo DA_UTIL_TASKGROUP > /sys/kernel/debug/sched/feature    | 默认值为开启。<br>开启状态下，通过检测任务组(taskgroup)在preferred_cpus中的利用率进行选核范围决策。                                              |
-  | 关闭  | echo NO_DA_UTIL_TASKGROUP > /sys/kernel/debug/sched/feature | 不适用组调度时建议关闭<br>关闭状态下，通过检测preferred_cpus的总利用率(即包括非taskgroup进程在preferred_cpus的使用量)进行选核范围决策。 |
+  | 开启  | echo DA_UTIL_TASKGROUP > /sys/kernel/debug/sched/feature    | 默认值为开启。<br>开启状态下，通过检测任务组（taskgroup）在preferred_cpus中的利用率进行选核范围决策。                                              |
+  | 关闭  | echo NO_DA_UTIL_TASKGROUP > /sys/kernel/debug/sched/feature | 不使用组调度时建议关闭<br>关闭状态下，通过检测preferred_cpus的总利用率（即包括非taskgroup进程在preferred_cpus的使用量）进行选核范围决策。 |

@@ -75,11 +75,11 @@ Components are deployed independently of each other:
 - virt-optimizer: collects VM performance data via eBPF, analyzes inference performance bottlenecks of NPU passthrough VMs and provides tuning suggestions.
 - ubs-virt-enpu: NPU compute partitioning service (delivered separately).
 
-See [ARCHITECTURE.md](./virt-awaresched/docs/design/ARCHITECTURE.md) for the detailed design of virt-awaresched.
+See [ARCHITECTURE.md](./docs/virt_awaresched/design/ARCHITECTURE.md)。 for the detailed design of virt-awaresched.
 
 ## Contributing
 
-Refer to [CONTRIBUTING.md](./virt-awaresched/docs/contributing/CONTRIBUTING.md) for environment setup, coding style and UT guidelines.
+Refer to [CONTRIBUTING.md](./docs/virt_awaresched/contributing/CONTRIBUTING.md) for environment setup, coding style and UT guidelines.
 
 Run unit tests:
 

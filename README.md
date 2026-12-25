@@ -75,11 +75,11 @@ ubs-virt
 - virt-optimizer：基于 eBPF 采集虚拟机性能数据，分析 NPU 直通虚拟机推理性能瓶颈并给出调优建议。
 - ubs-virt-enpu：NPU 算力软切分服务（独立交付）。
 
-virt-awaresched 详细设计见 [ARCHITECTURE.md](./virt-awaresched/docs/design/ARCHITECTURE.md)。
+virt-awaresched 详细设计见 [ARCHITECTURE.md](./docs/virt_awaresched/design/ARCHITECTURE.md)。
 
 ## 参与开发
 
-开发环境搭建、代码规范与 UT 编写规范见 [CONTRIBUTING.md](./virt-awaresched/docs/contributing/CONTRIBUTING.md)。
+开发环境搭建、代码规范与 UT 编写规范见 [CONTRIBUTING.md](./docs/virt_awaresched/contributing/CONTRIBUTING.md)。
 
 运行单元测试：
 

@@ -45,7 +45,7 @@ VSched基于鲲鹏微架构，与硬件TLBi广播优化相结合，实现虚拟�
 ### 约束限制
 
 - 不支持主机（host）和客户机（guest）CPU热插拔。
-- 不支持虚拟机vCPU配置特殊的绑核关系，一般推荐按NUMA粒度绑核，或默认不设置绑核，或vCPU绑核到同一范围：如8~31。
+- 不支持虚拟机vCPU配置特殊的绑核关系，一般推荐按NUMA粒度绑核，或默认不设置绑核，或vCPU绑核到同一范围：如8 ~ 31。
 - VSched设置绑核可能会与Cgroup资源、libvirt存在不一致，如VSched为vCPU绑核，Cgroup、libvirt可能不感知。
 - 静态绑核模式：客户需要根据实际业务指定是否设置SMT选项，开启SMT选项后vCPU选核绑定时不区分该核是空闲物理核还是超线程，在某些场景下可能不能充分利用空闲物理核。
 - 动态绑核模式：动态绑核CPU使用率迁移阈值或动态绑核CPU使用率计算方式不合理，在某些场景可能导致性能有所下降。如果虚拟机vCPU使用率一直处于100%而不进入睡眠唤醒流程，此时若对vCPU线程所在核加压到85%以上，因内核调度可能导致vCPU线程不会迁移到其它核。
@@ -72,13 +72,13 @@ VSched基于鲲鹏微架构，与硬件TLBi广播优化相结合，实现虚拟�
 
 如果您需要基于源码进行编译构建或进行二次开发，请参考以下文档。
 
-[构建文档](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/build_install/BUILD.md)
+[构建文档](../../virt_awaresched/build_install/BUILD.md)
 
 ### 安装指导
 
 如果您需要部署VSched软件包，请参考以下安装文档。
 
-[安装文档](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/build_install/INSTALL.md)
+[安装文档](./virt_awaresched_installation.md)
 
 ## 特性使用
 
@@ -86,19 +86,19 @@ VSched基于鲲鹏微架构，与硬件TLBi广播优化相结合，实现虚拟�
 
 如果您需要调整VSched的运行参数或调度策略，请参考以下配置说明。
 
-[VSched配置说明](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/config/CONFIG.md)
+[VSched配置说明](virt_awaresched_configuration_instructions.md)
 
 ### 常用命令
 
 如果您希望快速上手，了解典型业务场景下的操作示例，请参考以下常用命令。
 
-[典型场景](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/example/EXAMPLE.md)
+[典型场景](../../virt_awaresched/example/EXAMPLE.md)
 
 ### CLI使用指南
 
 如果您需要进行虚拟机状态查询、手动触发重调度等运维操作，请参考以下CLI使用指南。
 
-[VSched参考指南](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/cli/cli_docs_reference.md)
+[VSched参考指南](./virt_awaresched_cli_userguide.md)
 
 ### 日志说明
 

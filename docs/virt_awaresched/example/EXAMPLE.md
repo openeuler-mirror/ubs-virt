@@ -1,6 +1,6 @@
 # 典型使用场景
 
-> 下文中，使用到的CLI指令，可以参考[CLI 指令参考](../cli/cli_docs_reference.md)。
+> 下文中，使用到的CLI指令，可以参考[CLI 指令参考](../../zh/virt_awaresched/virt_awaresched_cli_userguide.md)。
 
 ---
 

@@ -92,13 +92,13 @@ VSched is built on the Kunpeng microarchitecture and combined with hardware Tran
 
 If you need to perform compilation and build using source code or conduct secondary development, refer to the following document.
 
-[Build Guide](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/build_install/BUILD.md)
+[Build Guide](../../virt_awaresched/build_install/BUILD.md)
 
 ### Installation Guide
 
 If you need to deploy the VSched software package, refer to the following document.
 
-[Installation Guide](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/build_install/INSTALL.md)
+[Installation Guide](../../zh/virt_awaresched/virt_awaresched_installation.md)
 
 ## Feature Usage
 
@@ -106,19 +106,19 @@ If you need to deploy the VSched software package, refer to the following docume
 
 If you need to adjust VSched's operating parameters or scheduling policies, refer to the following configuration description.
 
-[VSched Configuration Description](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/config/CONFIG.md)
+[VSched Configuration Description](../../zh/virt_awaresched/virt_awaresched_configuration_instructions.md)
 
 ### Common Commands
 
 If you want to get started quickly and learn about operation examples in typical service scenarios, refer to the common commands in the following document.
 
-[Typical Scenarios](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/example/EXAMPLE.md)
+[Typical Scenarios](../../virt_awaresched/example/EXAMPLE.md)
 
 ### CLI Usage Guide
 
 If you need to perform O&M such as VM status query or manual rescheduling triggering, refer to the following CLI usage guide.
 
-[VSched Reference Guide](https://gitcode.com/openeuler/ubs-virt/blob/master/virt-awaresched/docs/cli/cli_docs_reference.md)
+[VSched Reference Guide](../../zh/virt_awaresched/virt_awaresched_cli_userguide.md)
 
 ### Log Description
 

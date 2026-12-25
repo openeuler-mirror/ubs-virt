@@ -1,6 +1,6 @@
-# UBS VirtAwareSched CLI参考指南
+# UBS Virt-AwareSched CLI参考指南
 
-## 介绍
+## 1 介绍
 
 UBS VirtAwareSched CLI（vasctl）是提供给用户的命令行工具，以命令、操作指令、操作类型、选项和参数的形式向UBS Virt-awaresched发送请求，并回显操作或查询结果。
 
@@ -8,13 +8,13 @@ UBS VirtAwareSched CLI（vasctl）是提供给用户的命令行工具，以命�
 >
 > vasctl和vas_daemon仅支持root用户。
 
-## 命令入口简介
+## 2 命令入口简介
 
-### 命令功能
+### 2.1 命令功能
 
 vasctl为VirtAwareSched工具的命令行界面，用于向vas_daemon进程发送用户命令。
 
-### 命令格式及参数说明
+### 2.2 命令格式及参数说明
 
 #### 命令格式
 
@@ -69,9 +69,9 @@ vasctl [-h | --help] COMMAND TYPE [-h | --help][OPTIONS]
   >
   > 单命令查询会返回该命令的相关参数信息。
 
-## CPU调度模块管理
+## 3 CPU调度模块管理
 
-### 设置调度策略
+### 3.1 设置调度策略
 
 #### 命令格式
 
@@ -91,7 +91,7 @@ vasctl set config
 vasctl set config -sp dynamicAffinity
 ```
 
-### 查询虚拟机vCPU亲和性
+### 3.2 查询虚拟机vCPU亲和性
 
 #### 命令格式
 
@@ -176,7 +176,7 @@ vasctl query affinity -s all
 }
 ```
 
-### 虚拟机重新调度
+### 3.3 虚拟机重新调度
 
 #### 命令格式
 
@@ -196,7 +196,7 @@ vasctl opt reassign
 vasctl opt reassign -s all
 ```
 
-### 手动恢复虚拟机亲和性配置
+### 3.4 手动恢复虚拟机亲和性配置
 
 #### 命令格式
 
@@ -221,7 +221,7 @@ Start recover vm affinity setting.
 Success to recover vm affinity setting.
 ```
 
-### 通用返回信息
+### 3.5 通用返回信息
 
 | 指令执行结果   | 返回信息                     |
 | -------------- | ---------------------------- |
