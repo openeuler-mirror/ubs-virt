@@ -531,7 +531,9 @@ components:
         cvm:
           type: boolean
           default: false
-          description: Enable Arm CCA launch security for the VM.
+          description: >-
+            Enable Arm CCA launch security for the VM. When enabled, NPU device
+            allocation requests a hot reset of the allocated devices.
           example: false
         affinity_policy:
           type: string

@@ -183,7 +183,30 @@ class TestVmCreateFlow:
         # The hex prefix was stripped before calling ubse and the right device was allocated.
         assert mock_alloc.call_args.kwargs["upi"] == "1"
         assert mock_alloc.call_args.kwargs["device_list"] == [{"device_id": "0-1", "device_type": "NPU"}]
+        assert mock_alloc.call_args.kwargs["hot_reset"] is False
         assert mock_query.call_args.kwargs["bus_instance_guid"] == "bus-1"
+
+    @patch("ub_device_manager.domain.vm.vm_smbios.VmSmbios.get_type131")
+    @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
+    @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-1", None))
+    @patch("ubse.ubs_engine_npu.get_host_ub_devices")
+    @patch("libvirt.open")
+    async def test_create_cvm_vm_requests_hot_reset(self, mock_open, mock_get, mock_alloc, mock_query, mock_smbios, client):
+        from ub_device_manager.domain.vm.vm_smbios import SmbiosType131
+        mock_smbios.return_value = SmbiosType131(0, 65535, 255, 1, 16383, 3)
+        mock_get.return_value = [FakeUbseDevice("NPU", "0-1", "guid-0-1")]
+        conn = FakeConnection(define_domain=FakeDomain())
+        mock_open.return_value = conn
+        xml = "<domain type='kvm'><os><type arch='aarch64' machine='virt-8.2'>hvm</type></os><devices/></domain>"
+
+        response = client.post(
+            "/vm/create",
+            json={"upi": "0x1", "xml_text": xml, "npu_count": 1, "cvm": True},
+        )
+
+        assert response.status_code == 200, response.text
+        assert mock_alloc.call_args.kwargs["hot_reset"] is True
+        assert '<launchSecurity type="cca"' in conn.defined_xml
 
     @patch("libvirt.open")
     async def test_create_vm_without_npu_skips_binding(self, mock_open, client):

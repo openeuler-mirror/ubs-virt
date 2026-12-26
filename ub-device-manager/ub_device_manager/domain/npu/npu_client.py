@@ -76,6 +76,10 @@ class AllocDevicesParams(BaseModel):
     bus_guid: str = Field('',
                           description='Existing bus instance GUID; pass an empty string to create a new bus instance.')
     device_list: List[DeviceRef] = Field(..., min_length=1, description='List of UB devices to allocate.')
+    hot_reset: bool = Field(
+        False,
+        description='Whether the allocated devices must be hot reset before use.',
+    )
 
 
 # Device types allowed for VM passthrough.
@@ -332,6 +336,7 @@ class NpuClient:
             upi=ubse_upi,
             bus_guid=params.bus_guid,
             device_list=device_list,
+            hot_reset=params.hot_reset,
         )
         try:
             tid, uba, size_mb = await asyncio.to_thread(
