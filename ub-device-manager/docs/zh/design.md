@@ -28,7 +28,7 @@
 | 自定义 `AsyncTaskChain` | 将一次操作拆为顺序执行的任务，共享请求上下文并支持命名锁和异常处理。 |
 | HTTPX | SDK和CLI的同步HTTP客户端，通过UDS访问服务。 |
 | Typer、Rich、PyYAML | 根据本地OpenAPI契约生成CLI，解析命令参数并展示表格、树形结果和错误信息。 |
-| defusedxml、ElementTree | 前者解析并检查输入XML，后者构建和序列化输出XML。 |
+| defusedxml.ElementTree | 解析 XML，使用返回的节点构建虚拟机配置，并将结果序列化为 XML。 |
 | logging、ContextVar | 输出日志，并在异步请求中传递请求标识和任务上下文。 |
 | systemd、TOML | 管理服务进程和运行参数。 |
 
@@ -64,7 +64,7 @@
 | `POST /vm/create` | XML准备、设备绑定、XML构建与启动任务链。 | 创建完成消息。 |
 | `DELETE /vm/{name}` | 虚拟机删除、设备解绑任务链。 | 删除完成消息。 |
 
-FastAPI使用服务端 `app/models.py` 校验请求。任务层进一步校验XML输入二选一、设备ID/数量互斥、重复ID、允许数量以及设备是否空闲。当前NPU数量支持1、2、4、8，UPI范围为 `0x0001` ～ `0x0fff`。
+FastAPI使用服务端 `app/models.py` 校验请求。任务层进一步校验XML输入二选一、设备ID/数量互斥、重复ID、允许数量以及设备是否空闲。当前NPU数量支持1、2、4、8、16，UPI范围为 `0x0001` ～ `0x0fff`。
 
 响应模型决定成功响应的JSON结构。异常处理器将Pydantic校验错误转换为422，业务 `HTTPException` 转换为对应状态码，其他未处理异常转换为500。当前异常响应体为JSON字符串，不统一包装成 `{code, msg}` 对象。响应头包含 `X-Request-ID` 和 `X-Process-Time`，用于关联日志和处理耗时。
 
@@ -123,7 +123,7 @@ CLI使用随包提供的静态OpenAPI文件，不会在启动时自动向服务�
 | UBSE库存字段 | UBDM字段 | 用途 |
 | --- | --- | --- |
 | `device_id` | `id` | 用户选择设备，以及构造分配、释放请求。 |
-| `device_type` | `type` | 区分NPU、NIC_PFE（Physical Function Entity，物理功能实体）和NIC_VFE（Virtual Function Entity，虚拟功能实体）。 |
+| `device_type` | `type` | 区分NPU、NIC_PFE（Physical Function Entity，物理功能实体）和NIC_VFE（Virt Function Entity，虚拟功能实体）。 |
 | `guid` | `guid` | 后续hostdev XML中的设备GUID。 |
 | `bus_instance` | `bus_guid` | 判断是否已绑定，或按bus instance定位待释放设备。 |
 | `affinity_devs` | `affinity_devs` | 查找配套NIC_VFE，以及用于确定NUMA亲和关系的P_IDEV。 |
@@ -204,8 +204,6 @@ XML配置示例见 [CLI使用指导](./cli_userguide.md#可选内存亲和策略
 独立的`/npu/bind`路由在绑定成功后继续执行`ConfigureNpuNicTask`：`need_nic=true`时按 NPU 顺序把 MAC 写入配套 NIC_VFE（`mac_list`省略时为每张VFE随机生成一个`02`开头的本地管理MAC，显式空列表会在请求模型与任务校验阶段被拒绝，不会走到设备分配），并设置 S-VLAN ID（`svlan` 省略时默认1，范围 1 ～ 4094）。写入失败时清除已经写入的VFE配置，释放本次绑定的设备，返回549。该任务在检测到`CREATE_VM_REQUEST_CONTEXT_KEY` 时跳过，`/vm/create`的VFE配置仍由`BuildAndStartVmTask`在启动虚机前执行，避免同一请求重复配置。
 
 ## 5. 绑定结果如何转换为XML
-
-> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
 
 普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
 

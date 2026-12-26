@@ -26,6 +26,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from defusedxml.ElementTree import fromstring
 from fastapi.testclient import TestClient
 
 from ub_device_manager.common.factory import create_app
@@ -158,7 +159,74 @@ ALLOC_BODY = {"name": "vol", "ns_size_gb": 1, "ns_num": 1, "lba_format": 512, "s
 # ---------------------------------------------------------------------------
 # VM create: API -> PrepareVmXml -> BindNpu -> BuildAndStart -> VMClient/libvirt
 # ---------------------------------------------------------------------------
+class TestSixteenNpus:
+    @pytest.mark.parametrize("by_id", [False, True])
+    @pytest.mark.parametrize("mode", ["bind", "vm", "cvm"])
+    @patch("ub_device_manager.domain.vm.vm_smbios.VmSmbios.get_type131")
+    @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
+    @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-1", None))
+    @patch("ubse.ubs_engine_npu.get_host_ub_devices")
+    @patch("libvirt.open")
+    async def test_allocate_16(self, mock_open, mock_get, mock_alloc, mock_query, mock_smbios, client, mode, by_id):
+        from ub_device_manager.domain.vm.vm_smbios import SmbiosType131
+
+        ids = [f"1-{i}" for i in range(16)]
+        mock_get.return_value = [FakeUbseDevice("NPU", i, f"guid-{i}") for i in ids]
+        mock_smbios.return_value = SmbiosType131(0, 65535, 255, 1, 16383, 3)
+        conn = FakeConnection(define_domain=FakeDomain())
+        mock_open.return_value = conn
+        if mode == "bind":
+            options = {"ids": ids} if by_id else {"count": 16}
+            response = client.post("/npu/bind", json={"upi": "0x1", **options})
+            assert response.status_code == 200, response.text
+            assert len(response.json()["devices"]) == 16
+        else:
+            options = {"npu_ids": ids} if by_id else {"npu_count": 16}
+            xml = VM_XML.replace("<type>", "<type arch='aarch64' machine='virt-8.2'>")
+            response = client.post("/vm/create", json={
+                "upi": "0x1", "xml_text": xml, "cvm": mode == "cvm", **options,
+            })
+            assert response.status_code == 200, response.text
+            root = fromstring(conn.defined_xml)
+            assert len(root.findall("./devices/hostdev[@type='ub']")) == 16
+            assert root.find("./devices/controller[@type='ub']/ports").get("num") == "16"
+            assert (root.find("./launchSecurity") is not None) == (mode == "cvm")
+        allocated = mock_alloc.call_args.kwargs["device_list"]
+        assert sorted(item["device_id"] for item in allocated) == sorted(ids)
+
+
 class TestVmCreateFlow:
+    @pytest.mark.parametrize("cvm", [False, True], ids=["vm", "cvm"])
+    @pytest.mark.parametrize("selection", [{"npu_count": 1}, {"npu_ids": ["0-1"]}], ids=["count", "ids"])
+    @pytest.mark.parametrize(
+        ("upi_fields", "expected_upi"),
+        [({}, "0001"), ({"upi": "0x000f"}, "000f")],
+        ids=["default", "explicit"],
+    )
+    @patch("ub_device_manager.domain.vm.vm_smbios.VmSmbios.get_type131")
+    @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
+    @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-1", None))
+    @patch("ubse.ubs_engine_npu.get_host_ub_devices")
+    @patch("libvirt.open")
+    async def test_create_vm_passes_upi_to_ubse(
+        self, mock_open, mock_get, mock_alloc, mock_query, mock_smbios,
+        client, cvm, selection, upi_fields, expected_upi,
+    ):
+        from ub_device_manager.domain.vm.vm_smbios import SmbiosType131
+
+        mock_open.return_value = FakeConnection(define_domain=FakeDomain())
+        mock_get.return_value = [FakeUbseDevice("NPU", "0-1", "guid-0-1")]
+        mock_smbios.return_value = SmbiosType131(0, 65535, 255, 1, 16383, 3)
+        xml = VM_XML.replace("<type>", "<type arch='aarch64' machine='virt-8.2'>")
+
+        response = client.post(
+            "/vm/create",
+            json={"xml_text": xml, "cvm": cvm, **selection, **upi_fields},
+        )
+
+        assert response.status_code == 200, response.text
+        assert mock_alloc.call_args.kwargs["upi"] == expected_upi
+
     @patch("ub_device_manager.domain.vm.vm_smbios.VmSmbios.get_type131")
     @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
     @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-1", None))
@@ -208,12 +276,13 @@ class TestVmCreateFlow:
         assert mock_alloc.call_args.kwargs["hot_reset"] is True
         assert '<launchSecurity type="cca"' in conn.defined_xml
 
+    @pytest.mark.parametrize("upi", ["0x1", None])
     @patch("libvirt.open")
-    async def test_create_vm_without_npu_skips_binding(self, mock_open, client):
+    async def test_create_vm_without_npu_skips_binding(self, mock_open, client, upi):
         conn = FakeConnection(define_domain=FakeDomain())
         mock_open.return_value = conn
 
-        response = client.post("/vm/create", json={"upi": "0x1", "xml_text": VM_XML})
+        response = client.post("/vm/create", json={"upi": upi, "xml_text": VM_XML})
 
         assert response.status_code == 200
         assert conn.defined_xml == VM_XML
@@ -362,6 +431,25 @@ class TestNpuEndpointsFlow:
         assert (body["tid"], body["uba"], body["size"]) == (11, 22, 34_603_008)
         assert body["devices"][0]["id"] == "1-1"
 
+    @pytest.mark.parametrize("selection", [{"count": 1}, {"ids": ["1-1"]}], ids=["count", "ids"])
+    @pytest.mark.parametrize(
+        ("upi_fields", "expected_upi"),
+        [({}, "0001"), ({"upi": "0x000f"}, "000f")],
+        ids=["default", "explicit"],
+    )
+    @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
+    @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-1", None))
+    @patch("ubse.ubs_engine_npu.get_host_ub_devices")
+    async def test_bind_npu_passes_upi_to_ubse(
+        self, mock_get, mock_alloc, mock_query, client, selection, upi_fields, expected_upi,
+    ):
+        mock_get.return_value = [FakeUbseDevice("NPU", "1-1", "g1")]
+
+        response = client.post("/npu/bind", json={**selection, **upi_fields})
+
+        assert response.status_code == 200, response.text
+        assert mock_alloc.call_args.kwargs["upi"] == expected_upi
+
     @pytest.mark.parametrize("svlan", [0, 4095])
     async def test_bind_npu_rejects_svlan_out_of_range(self, svlan, client):
         response = client.post(
@@ -461,7 +549,7 @@ class TestNpuEndpointsFlow:
             )
 
         assert response.status_code == 549
-        assert "hinicadm failed." in response.text
+        assert response.json() == "NIC MAC/VFE configuration failed."
         mock_free.assert_called_once_with(
             bus_instance_guid="bus-1",
             device_list=[
@@ -526,6 +614,26 @@ class TestSsuFlow:
 # Error paths mapped across the whole stack
 # ---------------------------------------------------------------------------
 class TestErrorFlows:
+    @pytest.mark.parametrize(
+        ("path", "payload"),
+        [
+            ("/npu/bind", {"count": 1}),
+            ("/vm/create", {"xml_text": VM_XML, "npu_count": 1}),
+        ],
+        ids=["bind", "vm-with-npu"],
+    )
+    @patch("ubse.ubs_engine_npu.alloc_devices")
+    @patch("ub_device_manager.domain.vm.vm_smbios.VmSmbios.get_type131")
+    async def test_null_upi_returns_500_before_device_allocation(self, mock_smbios, mock_alloc, client, path, payload):
+        from ub_device_manager.domain.vm.vm_smbios import SmbiosType131
+        mock_smbios.return_value = SmbiosType131(0, 65535, 255, 1, 16383, 3)
+
+        response = client.post(path, json={**payload, "upi": None})
+
+        assert response.status_code == 500
+        assert response.json() == "Internal server error"
+        mock_alloc.assert_not_called()
+
     @patch("ub_device_manager.domain.vm.vm_smbios.VmSmbios.get_type131")
     @patch("ubse.ubs_engine_npu.get_host_ub_devices")
     async def test_npu_not_found_returns_545(self, mock_get, mock_smbios, client):

@@ -24,6 +24,7 @@ from ub_device_manager.domain.npu.npu_client import (
     ProductType,
     UbDeviceInfo,
 )
+from ub_device_manager.exceptions import NicConfigurationFailed
 
 
 class FakeHostDevice:
@@ -116,9 +117,8 @@ class TestConfigureNics:
         log_args = mock_log.call_args.args
         assert expected_message in log_args[0]
         assert log_args[1:3] == ("eth0", "32")
-        if option in ("-m", "-s"):
-            assert log_args[3] == value
-        assert log_args[-3:] == (0, "will take effect after reloading the driver", "")
+        assert log_args[3:] == (0,)
+        assert "stdout" not in log_args[0] and "stderr" not in log_args[0]
 
     @patch.object(npu_client_module.logger, "info")
     @patch.object(npu_client_module.subprocess, "run")
@@ -225,9 +225,11 @@ class TestConfigureNics:
                 raise RuntimeError("set SVLAN failed")
 
         mock_run.side_effect = run
-        with pytest.raises(RuntimeError, match="set SVLAN failed"):
+        with pytest.raises(NicConfigurationFailed) as error:
             await NpuClient.configure_nics([("pfe-guid", "7")], ["02:fb:c0:da:88:b3"])
 
+        assert isinstance(error.value.__cause__, RuntimeError)
+        assert str(error.value.__cause__) == "set SVLAN failed"
         assert mock_run.call_args_list[-1].args == ("eth0", "7", "-c")
 
     @patch.object(NpuClient, "_run_nic_command")
@@ -240,12 +242,14 @@ class TestConfigureNics:
                 raise RuntimeError("set MAC failed")
 
         mock_run.side_effect = run
-        with pytest.raises(RuntimeError, match="set MAC failed"):
+        with pytest.raises(NicConfigurationFailed) as error:
             await NpuClient.configure_nics(
                 [("pfe-1", "7"), ("pfe-2", "8")],
                 ["02:00:00:00:00:01", "02:00:00:00:00:02"],
             )
 
+        assert isinstance(error.value.__cause__, RuntimeError)
+        assert str(error.value.__cause__) == "set MAC failed"
         assert mock_run.call_args_list[-1].args == ("eth0", "7", "-c")
 
     @patch.object(NpuClient, "_run_nic_command")
@@ -256,7 +260,7 @@ class TestConfigureNics:
             ("eth1", "8", "-c"), ("eth0", "7", "-c"),
         ]
 
-    async def test_logs_mac_failure_and_command_output_before_rollback(self):
+    async def test_logs_mac_failure_without_command_output_before_rollback(self):
         events = []
         failure = subprocess.CalledProcessError(
             2, ["hinicadm5", "vfconfig"], output="command output", stderr="invalid MAC"
@@ -270,19 +274,19 @@ class TestConfigureNics:
                 patch.object(NpuClient, "clear_nic_configs", side_effect=clear), \
                 patch.object(npu_client_module.logger, "error") as mock_log:
             mock_log.side_effect = lambda *args: events.append("log")
-            with pytest.raises(subprocess.CalledProcessError):
+            with pytest.raises(NicConfigurationFailed) as error:
                 await NpuClient.configure_nics([("pfe-guid", "7")], ["02:fb:c0:da:88:b3"])
 
+        assert error.value.__cause__ is failure
         assert events == ["log", "rollback"]
         log_args = mock_log.call_args.args
         assert "step=%s" in log_args[0]
         assert log_args[1:5] == ("set MAC", "pfe-guid", "eth0", "7")
         assert "exit_code=%s" in log_args[0]
-        assert log_args[-3] == 2
-        assert log_args[-2:] == ("command output", "invalid MAC")
+        assert log_args[5:] == ("CalledProcessError", 2)
 
     @patch.object(NpuClient, "_run_nic_command")
-    async def test_clear_failure_logs_exit_code_and_command_output(self, mock_run):
+    async def test_clear_failure_logs_exit_code_without_command_output(self, mock_run):
         mock_run.side_effect = subprocess.CalledProcessError(
             250, ["hinicadm5", "vfconfig"], output="tool output", stderr="invalid option"
         )
@@ -291,7 +295,7 @@ class TestConfigureNics:
 
         log_args = mock_log.call_args.args
         assert log_args[1:3] == ("eth0", "32")
-        assert log_args[-3:] == (250, "tool output", "invalid option")
+        assert log_args[3:] == ("CalledProcessError", 250)
 
 
 class TestBindDevices:

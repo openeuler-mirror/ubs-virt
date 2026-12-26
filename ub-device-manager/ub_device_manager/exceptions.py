@@ -26,6 +26,7 @@ class UbDmHTTPException(HTTPException):
                          detail=detail or self.__class__.msg,
                          headers=headers)
 
+
 class InvalidCreateVmRequest(UbDmHTTPException):
     msg = 'invalid create vm request'
     code = 400

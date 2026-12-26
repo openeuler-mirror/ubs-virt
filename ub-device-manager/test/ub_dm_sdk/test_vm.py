@@ -17,6 +17,11 @@ from ub_device_manager.ub_dm_sdk.vm import create_vm, delete_vm
 
 
 class TestCreateVm:
+    @patch.object(UbDeviceManagerClient, "post", return_value={})
+    async def test_default_upi(self, mock_post):
+        create_vm(xml_text="<domain/>")
+        assert mock_post.call_args.kwargs["json"]["upi"] == "0x0001"
+
     @patch.object(UbDeviceManagerClient, "post")
     async def test_affinity_parameter_preserves_positional_client(self, mock_post):
         client = UbDeviceManagerClient()

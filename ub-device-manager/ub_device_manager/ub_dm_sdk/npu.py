@@ -11,6 +11,8 @@
 ##########################################################################################################
 from typing import Optional, Tuple
 
+from ub_device_manager.constants import DEFAULT_UPI
+
 from .http_client import UbDeviceManagerClient
 from .models import BindNpuDeviceRequest, BoundUbDevice, NpuDeviceInfo, UnbindNpuDeviceRequest
 
@@ -30,7 +32,7 @@ def get_host_npu_device(
 
 
 def bind_npu_device(
-    upi: str,
+    upi: str = DEFAULT_UPI,
     ids: Optional[list[str]] = None,
     count: Optional[int] = None,
     need_nic: bool = False,
@@ -43,9 +45,9 @@ def bind_npu_device(
     Bind NPU devices.
 
     Args:
-        upi: User isolation identifier, from 0x0000 to 0x1000.
-        ids: Explicit NPU device IDs, mutually exclusive with count; only 1, 2, 4, or 8 IDs are allowed.
-        count: Number of free NPUs to select automatically, mutually exclusive with ids; only 1, 2, 4, or 8 are allowed.
+        upi: User isolation identifier from 0x0001 to 0x0fff. Defaults to 0x0001.
+        ids: Explicit NPU device IDs, mutually exclusive with count; only 1, 2, 4, 8, or 16 IDs are allowed.
+        count: Number of free NPUs to select automatically, mutually exclusive with ids; only 1, 2, 4, 8, or 16 are allowed.
         need_nic: Whether to automatically select affinity NIC devices for the NPUs.
         client: Client object.
         mac_list: MAC address for each NPU's NIC VFE, matched by NPU order. When omitted, a random

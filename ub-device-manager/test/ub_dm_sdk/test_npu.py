@@ -36,6 +36,11 @@ class TestGetHostNpuDevice:
 
 
 class TestBindNpuDevice:
+    @patch.object(UbDeviceManagerClient, "post", return_value={})
+    async def test_default_upi(self, mock_post):
+        bind_npu_device(count=1)
+        assert mock_post.call_args.kwargs["json"]["upi"] == "0x0001"
+
     @patch.object(UbDeviceManagerClient, "post")
     async def test_returns_tuple_and_parses_devices(self, mock_post):
         mock_post.return_value = {

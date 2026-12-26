@@ -11,9 +11,10 @@
 ##########################################################################################################
 from dataclasses import dataclass
 import re
-from xml.etree.ElementTree import Element
 
-from defusedxml import ElementTree
+from defusedxml.ElementTree import fromstring
+
+from ub_device_manager.domain.vm.vm_xml_builder import Element
 
 
 def _children(node: Element, name: str) -> list[Element]:
@@ -41,7 +42,7 @@ class VmMemoryAffinity:
 
 class VmMemoryAffinityParser:
     def parse(self, xml: str) -> VmMemoryAffinity:
-        root = ElementTree.fromstring(xml)
+        root = fromstring(xml)
         backing = _child(root, "memoryBacking")
         hugepages = _child(backing, "hugepages") if backing is not None else None
         if hugepages is None:

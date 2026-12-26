@@ -10,12 +10,11 @@
 # See the Mulan PSL v2 for more details.
 ##########################################################################################################
 import asyncio
-import os
-from typing import List, Dict
-from xml.etree import ElementTree as ET
 import logging
+from typing import Dict, List
 
 import libvirt
+from defusedxml.ElementTree import fromstring
 from pydantic import BaseModel, Field
 
 from ub_device_manager.exceptions import (
@@ -132,7 +131,7 @@ class VMClient:
 
         :param xml_desc: VM XML text
         """
-        guest = ET.fromstring(xml_desc)
+        guest = fromstring(xml_desc)
         controllers = []
 
         for ctrl in guest.findall(".//devices/controller"):

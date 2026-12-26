@@ -368,11 +368,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/BindNpuDeviceResult'
         '400':
-          description: Invalid request parameters (e.g., malformed upi or empty device list)
+          description: Invalid request parameters (e.g., duplicate device IDs or both ids and count provided)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Message'
+                type: string
+        '422':
+          description: Request validation failed (e.g., upi is null or malformed, or count is not an allowed value)
+          content:
+            application/json:
+              schema:
+                type: string
         '545':
           description: NPU device selection failed (device does not exist, is already bound, has insufficient free devices, or has no available affinity NIC)
           content:
@@ -446,11 +452,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/Message'
         '400':
-          description: Invalid request parameters or input XML
+          description: Invalid request parameters (e.g., both npu_ids and npu_count provided) or invalid input XML
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Message'
+                type: string
+        '422':
+          description: Request validation failed (e.g., upi is null or malformed, or npu_count is not an allowed value)
+          content:
+            application/json:
+              schema:
+                type: string
         '545':
           description: NPU device selection failed (device does not exist, is already bound, has insufficient free devices, or has no available affinity NIC)
           content:
@@ -525,8 +537,6 @@ components:
     CreateVmRequest:
       type: object
       description: Request to create an A5 NPU passthrough VM.
-      required:
-        - upi
       properties:
         cvm:
           type: boolean
@@ -552,12 +562,13 @@ components:
         xml_path:
           type: string
           nullable: true
-          description: Path to a libvirt domain XML file readable by the server. Exactly one of xml_text and xml_path must be provided.
-          example: /path/to/domain.xml
+          description: Prefer xml_path with an absolute path to a libvirt domain XML file readable by the ub-device-manager service account. Avoid paths under /root. Provide exactly one of xml_path and xml_text.
+          example: /home/vm-npu.xml
         upi:
           type: string
+          default: "0x0001"
           pattern: '^0[xX]([1-9a-fA-F][0-9a-fA-F]{0,2}|0[1-9a-fA-F][0-9a-fA-F]{0,2}|00[1-9a-fA-F][0-9a-fA-F]?|000[1-9a-fA-F])$'
-          description: User isolation identifier in hexadecimal (one to four digits; prefix and digits are case-insensitive), from 0x0001 to 0x0fff.
+          description: User isolation identifier in hexadecimal (one to four digits; prefix and digits are case-insensitive), from 0x0001 to 0x0fff. Defaults to 0x0001 when omitted.
           example: "0x000f"
         need_nic:
           type: boolean
@@ -589,7 +600,7 @@ components:
         npu_ids:
           type: array
           nullable: true
-          description: Explicit NPU device IDs. Duplicates are not allowed and this field is mutually exclusive with npu_count.
+          description: Explicit NPU device IDs. Specify 1, 2, 4, 8, or 16 unique IDs. Mutually exclusive with npu_count.
           items:
             type: string
           example: ["1-1", "1-2"]
@@ -601,27 +612,27 @@ components:
             - 2
             - 4
             - 8
+            - 16
           description: >-
             Number of free NPUs to select automatically; mutually exclusive with
-            npu_ids. Only 1, 2, 4, or 8 are allowed. Omit both npu_ids and
+            npu_ids. Only 1, 2, 4, 8, or 16 are allowed. Omit both npu_ids and
             npu_count to create a regular VM without NPUs.
           example: 2
 
     BindNpuDeviceRequest:
       type: object
       description: Request to bind UB devices. Exactly one of ids and count must be provided.
-      required:
-        - upi
       properties:
         upi:
           type: string
+          default: "0x0001"
           pattern: '^0[xX]([1-9a-fA-F][0-9a-fA-F]{0,2}|0[1-9a-fA-F][0-9a-fA-F]{0,2}|00[1-9a-fA-F][0-9a-fA-F]?|000[1-9a-fA-F])$'
-          description: User isolation identifier in hexadecimal (one to four digits; prefix and digits are case-insensitive), from 0x0001 to 0x0fff.
+          description: User isolation identifier in hexadecimal (one to four digits; prefix and digits are case-insensitive), from 0x0001 to 0x0fff. Defaults to 0x0001 when omitted.
           example: "0x000f"
         ids:
           type: array
           nullable: true
-          description: Explicit NPU device IDs. Duplicates are not allowed; only 1, 2, 4, or 8 IDs are allowed and this field is mutually exclusive with count.
+          description: Explicit NPU device IDs. Duplicates are not allowed; only 1, 2, 4, 8, or 16 IDs are allowed and this field is mutually exclusive with count.
           items:
             type: string
           example: ["1-1", "1-2"]
@@ -633,7 +644,8 @@ components:
             - 2
             - 4
             - 8
-          description: Number of free NPUs to select automatically. Only 1, 2, 4, or 8 are allowed and this field is mutually exclusive with ids.
+            - 16
+          description: Number of free NPUs to select automatically. Only 1, 2, 4, 8, or 16 are allowed and this field is mutually exclusive with ids.
           example: 2
         need_nic:
           type: boolean

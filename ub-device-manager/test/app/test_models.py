@@ -42,22 +42,23 @@ class TestCreateVmRequest:
         request = CreateVmRequest(xml_text="<domain/>", upi=upi)
         assert request.upi == upi
 
-    @pytest.mark.parametrize("upi", ["0x0000", "0x1000", "0f", "0x", "0xffff", "1"])
+    @pytest.mark.parametrize("upi", ["", "0x0000", "0x1000", "0f", "0x", "0xffff", "1"])
     async def test_rejects_invalid_upi(self, upi):
         with pytest.raises(ValidationError):
             CreateVmRequest(xml_text="<domain/>", upi=upi)
 
-    @pytest.mark.parametrize("count", [1, 2, 4, 8])
+    @pytest.mark.parametrize("count", [1, 2, 4, 8, 16])
     async def test_accepts_supported_npu_counts(self, count):
         assert CreateVmRequest(upi="0x1", npu_count=count).npu_count == count
 
-    @pytest.mark.parametrize("count", [0, 3, 5, 16])
+    @pytest.mark.parametrize("count", [0, 3, 5, 15, 17])
     async def test_rejects_unsupported_npu_counts(self, count):
         with pytest.raises(ValidationError):
             CreateVmRequest(upi="0x1", npu_count=count)
 
     async def test_defaults(self):
-        request = CreateVmRequest(upi="0x1")
+        request = CreateVmRequest()
+        assert request.upi == "0x0001"
         assert request.xml_text is None
         assert request.need_nic is False
         assert request.mac_list is None
@@ -85,8 +86,14 @@ class TestCreateVmRequest:
 
 
 class TestBindNpuDeviceRequest:
+    @pytest.mark.parametrize("upi", ["", "0x0000", "0x1000"])
+    async def test_rejects_invalid_upi(self, upi):
+        with pytest.raises(ValidationError):
+            BindNpuDeviceRequest(upi=upi, count=1)
+
     async def test_defaults(self):
-        request = BindNpuDeviceRequest(upi="0x1")
+        request = BindNpuDeviceRequest()
+        assert request.upi == "0x0001"
         assert request.ids is None
         assert request.count is None
         assert request.need_nic is False
@@ -111,11 +118,11 @@ class TestBindNpuDeviceRequest:
         with pytest.raises(ValidationError):
             BindNpuDeviceRequest(upi="0x1", svlan=svlan)
 
-    @pytest.mark.parametrize("count", [1, 2, 4, 8])
+    @pytest.mark.parametrize("count", [1, 2, 4, 8, 16])
     async def test_accepts_supported_counts(self, count):
         assert BindNpuDeviceRequest(upi="0x1", count=count).count == count
 
-    @pytest.mark.parametrize("count", [0, 3, 7])
+    @pytest.mark.parametrize("count", [0, 3, 7, 15, 17])
     async def test_rejects_unsupported_counts(self, count):
         with pytest.raises(ValidationError):
             BindNpuDeviceRequest(upi="0x1", count=count)

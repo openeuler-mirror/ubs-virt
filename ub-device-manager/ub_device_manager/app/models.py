@@ -28,12 +28,13 @@ class NpuCount(IntEnum):
     integer_2 = 2
     integer_4 = 4
     integer_8 = 8
+    integer_16 = 16
 
 
 class CreateVmRequest(BaseModel):
     cvm: Optional[bool] = Field(
         False,
-        description='Enable Arm CCA launch security for the VM.',
+        description='Enable Arm CCA launch security for the VM. When enabled, NPU device allocation requests a hot reset of the allocated devices.',
         examples=[False],
     )
     affinity_policy: Optional[AffinityPolicy] = Field(
@@ -47,14 +48,16 @@ class CreateVmRequest(BaseModel):
     )
     xml_path: Optional[str] = Field(
         None,
-        description='Path to a libvirt domain XML file readable by the server. Exactly one of xml_text and xml_path must be provided.',
-        examples=['/path/to/domain.xml'],
+        description='Prefer xml_path with an absolute path to a libvirt domain XML file readable by the ub-device-manager service account. Avoid paths under /root. Provide exactly one of xml_path and xml_text.',
+        examples=['/home/vm-npu.xml'],
     )
-    upi: constr(
-        pattern=r'^0[xX]([1-9a-fA-F][0-9a-fA-F]{0,2}|0[1-9a-fA-F][0-9a-fA-F]{0,2}|00[1-9a-fA-F][0-9a-fA-F]?|000[1-9a-fA-F])$'
-    ) = Field(
-        ...,
-        description='User isolation identifier in hexadecimal (one to four digits; prefix and digits are case-insensitive), from 0x0001 to 0x0fff.',
+    upi: Optional[
+        constr(
+            pattern=r'^0[xX]([1-9a-fA-F][0-9a-fA-F]{0,2}|0[1-9a-fA-F][0-9a-fA-F]{0,2}|00[1-9a-fA-F][0-9a-fA-F]?|000[1-9a-fA-F])$'
+        )
+    ] = Field(
+        '0x0001',
+        description='User isolation identifier in hexadecimal (one to four digits; prefix and digits are case-insensitive), from 0x0001 to 0x0fff. Defaults to 0x0001 when omitted.',
         examples=['0x000f'],
     )
     need_nic: Optional[bool] = Field(
@@ -75,12 +78,12 @@ class CreateVmRequest(BaseModel):
     )
     npu_ids: Optional[List[str]] = Field(
         None,
-        description='Explicit NPU device IDs. Duplicates are not allowed and this field is mutually exclusive with npu_count.',
+        description='Explicit NPU device IDs. Specify 1, 2, 4, 8, or 16 unique IDs. Mutually exclusive with npu_count.',
         examples=[['1-1', '1-2']],
     )
     npu_count: Optional[NpuCount] = Field(
         None,
-        description='Number of free NPUs to select automatically; mutually exclusive with npu_ids. Only 1, 2, 4, or 8 are allowed. Omit both npu_ids and npu_count to create a regular VM without NPUs.',
+        description='Number of free NPUs to select automatically; mutually exclusive with npu_ids. Only 1, 2, 4, 8, or 16 are allowed. Omit both npu_ids and npu_count to create a regular VM without NPUs.',
         examples=[2],
     )
 
@@ -90,24 +93,27 @@ class Count(IntEnum):
     integer_2 = 2
     integer_4 = 4
     integer_8 = 8
+    integer_16 = 16
 
 
 class BindNpuDeviceRequest(BaseModel):
-    upi: constr(
-        pattern=r'^0[xX]([1-9a-fA-F][0-9a-fA-F]{0,2}|0[1-9a-fA-F][0-9a-fA-F]{0,2}|00[1-9a-fA-F][0-9a-fA-F]?|000[1-9a-fA-F])$'
-    ) = Field(
-        ...,
-        description='User isolation identifier in hexadecimal (one to four digits; prefix and digits are case-insensitive), from 0x0001 to 0x0fff.',
+    upi: Optional[
+        constr(
+            pattern=r'^0[xX]([1-9a-fA-F][0-9a-fA-F]{0,2}|0[1-9a-fA-F][0-9a-fA-F]{0,2}|00[1-9a-fA-F][0-9a-fA-F]?|000[1-9a-fA-F])$'
+        )
+    ] = Field(
+        '0x0001',
+        description='User isolation identifier in hexadecimal (one to four digits; prefix and digits are case-insensitive), from 0x0001 to 0x0fff. Defaults to 0x0001 when omitted.',
         examples=['0x000f'],
     )
     ids: Optional[List[str]] = Field(
         None,
-        description='Explicit NPU device IDs. Duplicates are not allowed; only 1, 2, 4, or 8 IDs are allowed and this field is mutually exclusive with count.',
+        description='Explicit NPU device IDs. Duplicates are not allowed; only 1, 2, 4, 8, or 16 IDs are allowed and this field is mutually exclusive with count.',
         examples=[['1-1', '1-2']],
     )
     count: Optional[Count] = Field(
         None,
-        description='Number of free NPUs to select automatically. Only 1, 2, 4, or 8 are allowed and this field is mutually exclusive with ids.',
+        description='Number of free NPUs to select automatically. Only 1, 2, 4, 8, or 16 are allowed and this field is mutually exclusive with ids.',
         examples=[2],
     )
     need_nic: Optional[bool] = Field(

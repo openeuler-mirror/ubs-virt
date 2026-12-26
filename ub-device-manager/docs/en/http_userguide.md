@@ -86,12 +86,12 @@ POST /npu/bind
 
 | Parameter | JSON Type | Required | Description |
 | --- | --- | --- | --- |
-| `upi` | string | Yes | Hexadecimal user isolation identifier. Value range: `"0x0001"` to `"0x0fff"`. |
+| `upi` | string | No | Hexadecimal user isolation identifier from `0x0001` to `0x0fff`. Defaults to `0x0001`. |
 | `ids` | array[string] | Choose one with `count` | List of device IDs. Duplicate IDs are not allowed. |
-| `count` | integer | Choose one with `ids` | Number of idle NPUs to select automatically. Supported values: 1, 2, 4, and 8. |
+| `count` | integer | Choose one with `ids` | Number of idle NPUs to select automatically. Supported values: 1, 2, 4, 8, and 16. |
 | `need_nic` | boolean | No | Whether to also allocate the paired Hi1825 NIC Virtual Function Entity (VFE). The default is false. |
 
-When IDs are specified, the quantity must also be 1, 2, 4, or 8.
+When IDs are specified, the quantity must also be 1, 2, 4, 8, or 16.
 
 ### Example Request
 
@@ -188,7 +188,12 @@ curl --noproxy '*' \
 
 ## 6. Creating a VM
 
-> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+**Required settings for aarch64 NPU passthrough VMs**
+
+In this deployment, the base XML must include both settings whether you supply a file via `xml_path` or XML text via `xml_text`. ub-device-manager does not add them automatically.
+
+- Set `<emulator>/usr/bin/qemu-system-aarch64</emulator>` under `<devices>`. This path selects the QEMU build that supports UB passthrough even when the host has multiple QEMU versions.
+- Add `<seclabel type="none"></seclabel>` directly under `<domain>`, alongside `<devices>`, to disable libvirt security label confinement for this VM. Without this setting, QEMU may be denied access to `/dev/ubmempfd` and fail to start the VM.
 
 Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
 
@@ -200,15 +205,23 @@ POST /vm/create
 
 ### Request Parameters
 
+> [!NOTE]
+>
+> We recommend using `xml_path` with an absolute path on the host, for example `/home/vm-base.xml`. Relative paths are resolved from the service process's working directory.
+>
+> The file can be in any directory where the `ub-device-manager` service account has execute permission on each parent directory and read permission on the file. **Avoid paths under `/root` because the service account typically cannot access that directory.**
+>
+> Alternatively, pass the XML content via `xml_text`. Specify only one of the two options.
+
 Parameter descriptions:
 
 | Parameter | JSON Type | Required | Description |
 | --- | --- | --- | --- |
 | `xml_path` | string | Choose one with `xml_text` | Path to a base XML file that the server can read. |
 | `xml_text` | string | Choose one with `xml_path` | Base XML text. |
-| `upi` | string | Yes | User isolation identifier. Value range: `"0x0001"` to `"0x0fff"`. |
+| `upi` | string | No | Hexadecimal user isolation identifier from `0x0001` to `0x0fff`. Defaults to `0x0001`. |
 | `npu_ids` | array[string] | No | List of specified device IDs. |
-| `npu_count` | integer | No | Number of NPUs to select automatically. Supported values: 1, 2, 4, and 8. |
+| `npu_count` | integer | No | Number of NPUs to select automatically. Supported values: 1, 2, 4, 8, and 16. |
 | `need_nic` | boolean | No | Whether to also allocate the paired smart NIC VFE. The default is false. |
 | `affinity_policy` | string or null | No | Memory-to-NPU affinity policy: `required`, `socket`, or `preferred`. When omitted or set to null, the original device selection behavior is retained. |
 
@@ -216,7 +229,7 @@ Parameter requirements:
 
 - Either XML text or an XML path must be provided.
 - When requesting NPUs, exactly one of `npu_ids` and `npu_count` must be specified.
-- When IDs are specified, duplicates are not allowed and the quantity must be 1, 2, 4, or 8.
+- When IDs are specified, duplicates are not allowed and the quantity must be 1, 2, 4, 8, or 16.
 - When creating a regular VM, omit `npu_ids` and `npu_count`; do not pass 0.
 - The base XML must not already contain a UB controller, a UB hostdev, or a `ubmem_vmmu` parameter.
 - `affinity_policy` is supported only in combination with `npu_count`. It requires all memory to use hugepages and explicitly uses `static` and `strict` host memory binding. Multiple NUMA nodes and cross-socket configurations are supported.
@@ -292,7 +305,6 @@ When memory binding is configured separately for these nodes, `N` is determined 
 Example:
 
 One portion of memory is allowed to use host NUMA nodes `0,1` and another portion is allowed to use `1,2`. After merging and removing duplicates, `N={0,1,2}`.
-
 > [!NOTE]
 >
 > The `nodeset` of `hugepages/page` is filled with the NUMA node IDs inside the VM.

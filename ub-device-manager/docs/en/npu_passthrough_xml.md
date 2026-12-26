@@ -4,15 +4,13 @@ This document describes the XML configuration method for NPU passthrough virtual
 
 This document is intended for developers who need to configure XML manually. It follows the sequence of "prepare the base XML → bind devices → configure UB passthrough and Type 131 → define and start the VM" and provides verification and cleanup steps.
 
-Users who use `ubdmctl vm create` to automatically create VMs can directly refer to [Quick Start](./quick_start.md). The component automatically completes device binding and the related XML configuration, so the manual procedure in this document is not needed.
+When you use `ubdmctl vm create`, the component binds the devices and adds the UB passthrough and SMBIOS Type 131 configuration automatically. You can skip the manual steps in this guide.
 
 ## 1. Preparing the Base XML
 
-> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
-
 The installation and passthrough examples use aarch64. Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
 
-Refer to [Reference Guide for Creating a Regular VM Using libvirt](./vm_basics.md) to prepare a verified base XML, a separate disk, networking, and hugepage resources, save the XML to `/home/vm-npu-manual.xml`, and set the VM name to `vm-npu-manual`.
+Prepare a separate disk, networking, and hugepages as described in the [regular VM guide](./vm_basics.md). Prepare the base XML for NPU passthrough as described in section 4.3 of [Quick Start](./quick_start.md). Set the VM name to `vm-npu-manual` and save the XML to `/home/vm-npu-manual.xml`.
 
 > [!NOTE]
 > The base XML does not yet contain a UB controller, a UB hostdev, or the `ubmem_vmmu` parameters.

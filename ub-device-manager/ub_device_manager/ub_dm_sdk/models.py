@@ -14,6 +14,8 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ub_device_manager.constants import DEFAULT_UPI
+
 
 class CreateVmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -21,7 +23,7 @@ class CreateVmRequest(BaseModel):
     cvm: bool = False
     xml_text: Optional[str] = None
     xml_path: Optional[str] = None
-    upi: str
+    upi: str = DEFAULT_UPI
     need_nic: bool = False
     mac_list: Optional[list[str]] = Field(None, min_length=1)
     svlan: Optional[int] = Field(None, ge=1, le=4094)
@@ -31,7 +33,7 @@ class CreateVmRequest(BaseModel):
 
 
 class BindNpuDeviceRequest(BaseModel):
-    upi: str
+    upi: str = DEFAULT_UPI
     ids: Optional[list[str]] = None
     count: Optional[int] = Field(None, ge=1)
     need_nic: bool = False

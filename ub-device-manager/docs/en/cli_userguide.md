@@ -88,27 +88,27 @@ Allocates the UB devices corresponding to NPUs by specified ID or count, creates
 - Allocating by ID:
 
   ```bash
-  ubdmctl npu bind --upi UPI --ids IDS
+  ubdmctl npu bind [--upi UPI] --ids IDS
   ```
 
 - Allocating by count:
 
   ```bash
-  ubdmctl npu bind --upi UPI --count COUNT
+  ubdmctl npu bind [--upi UPI] --count COUNT
   ```
 
 #### Parameters
 
 | Parameter | Required | Description |
 | --- | --- | --- |
-| `--upi` | Yes | User isolation identifier, a hexadecimal string in the range `0x0001`–`0x0fff`. |
+| `--upi` | No | Hexadecimal user isolation identifier from `0x0001` to `0x0fff`. Defaults to `0x0001`. |
 | `--ids` | Either this or `--count` | Specifies device IDs. Separate multiple IDs with commas; duplicates are not allowed. |
-| `--count` | Either this or `--ids` | Number of idle NPUs to select automatically. Supported values are `1`, `2`, `4`, and `8`. |
+| `--count` | Either this or `--ids` | Number of idle NPUs to select automatically. Supported values are `1`, `2`, `4`, `8`, and `16`. |
 | `--need_nic` | No | Whether to allocate the Hi1825 smart NIC VFE paired with the NPU at the same time. The default is `false`. |
 
 > [!NOTE]
 >
-> - When IDs are specified, the number of devices can only be `1`, `2`, `4`, or `8`.
+> - When IDs are specified, the number of devices can only be `1`, `2`, `4`, `8`, or `16`.
 > - NPUs correspond one-to-one with their paired Hi1825 smart NICs.
 > - `--need_nic` must be passed an explicit boolean value, for example, `--need_nic true`.
 
@@ -207,10 +207,18 @@ Creates a VM based on the base XML and device requirements provided by the user.
 
 #### Command Format
 
+> [!NOTE]
+>
+> We recommend using `--xml_path` with an absolute path on the host, for example `/home/vm-base.xml`. Relative paths are resolved from the service process's working directory.
+>
+> The file can be in any directory where the `ub-device-manager` service account has execute permission on each parent directory and read permission on the file. **Avoid paths under `/root` because the service account typically cannot access that directory.**
+>
+> Alternatively, pass the XML content via `--xml_text`. Specify only one of the two options.
+
 ```bash
 ubdmctl vm create \
   --xml_path XML_PATH \
-  --upi UPI \
+  [--upi UPI] \
   --npu_ids IDS
 ```
 
@@ -220,9 +228,9 @@ ubdmctl vm create \
 | --- | --- | --- |
 | `--xml_path` | Either this or `--xml_text` | Path to the base XML file that the server can read. |
 | `--xml_text` | Either this or `--xml_path` | Base XML text. |
-| `--upi` | Yes | User isolation identifier in the range `0x0001`–`0x0fff`. It must also be provided when creating a regular VM. |
+| `--upi` | No | Hexadecimal user isolation identifier from `0x0001` to `0x0fff`. Defaults to `0x0001`. |
 | `--npu_ids` | No | Specifies NPU device IDs. Separate multiple IDs with commas. |
-| `--npu_count` | No | Number of idle NPUs to select automatically. Supported values are `1`, `2`, `4`, and `8`. |
+| `--npu_count` | No | Number of idle NPUs to select automatically. Supported values are `1`, `2`, `4`, `8`, and `16`. |
 | `--need_nic` | No | Whether to allocate the paired smart NIC VFE at the same time. The default is `false`. |
 | `--cvm` | No | Enable Arm CCA. Defaults to `false`. Use `--cvm true` with a CCA-capable AArch64 environment. |
 | `--affinity_policy` | No | Affinity policy between memory and NPUs: `required`, `socket`, or `preferred`. If omitted, the original device selection behavior is retained. |
@@ -231,13 +239,18 @@ Parameter requirements:
 
 - You must specify either `--xml_path` or `--xml_text`.
 - When requesting NPUs, specify either `--npu_ids` or `--npu_count`.
-- When device IDs are specified, duplicates are not allowed, and the number must be 1, 2, 4, or 8.
+- When device IDs are specified, duplicates are not allowed, and the number must be 1, 2, 4, 8, or 16.
 - When creating a regular VM, omit `--npu_ids` and `--npu_count`; do not pass `--npu_count 0`.
 - `--need_nic true` is used together with an NPU request; it is not a separate entry point for allocating NICs.
 
 #### Base XML Requirements
 
-> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+**Required settings for aarch64 NPU passthrough VMs**
+
+In this deployment, the base XML must include both settings whether you supply a file via `--xml_path` or XML text via `--xml_text`. ub-device-manager does not add them automatically.
+
+- Set `<emulator>/usr/bin/qemu-system-aarch64</emulator>` under `<devices>`. This path selects the QEMU build that supports UB passthrough even when the host has multiple QEMU versions.
+- Add `<seclabel type="none"></seclabel>` directly under `<domain>`, alongside `<devices>`, to disable libvirt security label confinement for this VM. Without this setting, QEMU may be denied access to `/dev/ubmempfd` and fail to start the VM.
 
 Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
 

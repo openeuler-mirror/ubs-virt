@@ -255,16 +255,46 @@ class TestParseRouteToCmd:
 
 
 class TestServerClient:
+    async def test_import_preserves_proxy_settings(self):
+        import subprocess
+        import sys
+
+        code = (
+            "import os; os.environ.update(http_proxy='example', NO_PROXY='internal'); "
+            "from ub_device_manager import ub_device_manager_cli; "
+            "assert os.environ['http_proxy'] == 'example' and os.environ['NO_PROXY'] == 'internal'"
+        )
+        subprocess.run([sys.executable, "-c", code], check=True, timeout=30)
+
     async def test_get_server_client_configuration(self):
         client = cli.get_server_client()
         try:
             assert isinstance(client, httpx.Client)
+            assert client.trust_env is False
             assert str(client.base_url) == "http://ub-device-manager"
         finally:
             client.close()
 
 
 class TestApplication:
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["vm", "create", "--xml_text", "<domain/>"],
+            ["npu", "bind", "--count", "1"],
+        ],
+        ids=["vm-create", "npu-bind"],
+    )
+    @patch.object(cli, "get_server_client")
+    async def test_omitted_upi_uses_server_default(self, mock_client, args):
+        request = mock_client.return_value.__enter__.return_value.request
+        request.return_value = httpx.Response(200, json={"msg": "ok"})
+
+        result = CliRunner().invoke(cli.app, args)
+
+        assert result.exit_code == 0, result.output
+        assert "upi" not in request.call_args.kwargs["json"]
+
     @patch.object(cli, "get_server_client")
     async def test_vm_affinity_option_is_generated_and_forwarded(self, mock_client):
         response = httpx.Response(200, json={'msg': 'ok'})

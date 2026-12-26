@@ -80,12 +80,21 @@ class TestHttpExceptionHandler:
 
 
 class TestGlobalExceptionHandler:
+    async def test_internal_detail_is_not_public(self, client):
+        from ub_device_manager.exceptions import AffinityTopologyUnavailable
+
+        error = AffinityTopologyUnavailable("internal NUMA read failed")
+        with patch.object(vm_app, "AsyncTaskChain", make_fake_chain(error=error)):
+            response = client.post("/vm/create", json={"upi": "0x1", "xml_text": "<domain/>"})
+        assert response.status_code == 550
+        assert response.json() == AffinityTopologyUnavailable.msg
+
     @patch.object(vm_app, "AsyncTaskChain", make_fake_chain(error=RuntimeError("boom")))
     async def test_unexpected_error_returns_500(self, client):
         response = client.post("/vm/create", json={"upi": "0x1", "xml_text": "<domain/>"})
 
         assert response.status_code == 500
-        assert "boom" in response.json()
+        assert response.json() == "Internal server error"
 
     @patch.object(vm_app, "AsyncTaskChain", make_fake_chain(error=RuntimeError("boom")))
     async def test_unexpected_error_logs_with_request_id(self, client):

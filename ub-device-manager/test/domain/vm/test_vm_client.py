@@ -169,6 +169,13 @@ class TestDeleteVm:
 
 
 class TestParseControllers:
+    async def test_rejects_entity_declarations(self):
+        from defusedxml.common import EntitiesForbidden
+
+        xml = '<!DOCTYPE domain [<!ENTITY label "test">]><domain>&label;</domain>'
+        with pytest.raises(EntitiesForbidden):
+            await VMClient._parse_controllers(xml)
+
     @pytest.mark.parametrize(
         ("xml", "expected"),
         [

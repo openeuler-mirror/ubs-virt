@@ -11,12 +11,14 @@
 ##########################################################################################################
 from typing import Any, Optional
 
+from ub_device_manager.constants import DEFAULT_UPI
+
 from .http_client import UbDeviceManagerClient
 from .models import CreateVmRequest
 
 
 def create_vm(
-    upi: str,
+    upi: str = DEFAULT_UPI,
     xml_text: Optional[str] = None,
     xml_path: Optional[str] = None,
     need_nic: bool = False,
@@ -33,12 +35,13 @@ def create_vm(
     Create VM.
 
     Args:
-        upi: User partition id, 0x0000 ~ 0x1000.
+        upi: User isolation identifier from 0x0001 to 0x0fff. Defaults to 0x0001.
         xml_text: libvirt domain XML content, mutually exclusive with xml_path.
-        xml_path: libvirt domain XML file path readable by server, mutually exclusive with xml_text.
+        xml_path: Recommended. Use an absolute path on the server. Mutually exclusive with xml_text.
+            The ub-device-manager service account must be able to read the file. Avoid paths under /root.
         need_nic: Whether to select NIC devices by NPU affinity.
-        npu_ids: Explicit NPU device id list, mutually exclusive with positive npu_count.
-        npu_count: Number of NPU devices to select automatically. 0 means no NPU device is requested.
+        npu_ids: List of 1, 2, 4, 8, or 16 unique NPU IDs, mutually exclusive with npu_count.
+        npu_count: Select 1, 2, 4, 8, or 16 NPUs automatically. Omit both NPU options for a regular VM without NPUs.
         affinity_policy: Memory-to-NPU policy for npu_count only; requires hugepages and strict memory binding.
         mac_list: MAC address for each NPU's NIC VFE, matched by NPU order. When omitted, a random
             locally administered address is generated for each NPU. When provided, the count must

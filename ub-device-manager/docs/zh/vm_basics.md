@@ -39,11 +39,11 @@
     virsh domcapabilities --virttype kvm
     ```
 
-4. 确认输出中 `<os>` 下的 `firmware` 选项包含 `efi`，并按实际路径设置XML中的 `<emulator>`。
+4. 确认输出中 `<os>` 下的 `firmware` 选项包含 `efi`。普通虚拟机可按实际安装路径设置 `<emulator>`。
 
 ### 1.2 准备系统镜像
 
-自行下载openEuler 24.03 LTS SP4 aarch64的qcow2系统镜像，上传到宿主机 `/home/images/`。
+自行下载openEuler 24.03 LTS SP4 aarch64的 qcow2系统镜像，上传到宿主机 `/home/images/`。
 
 以下示例假设镜像文件为：
 
@@ -87,9 +87,9 @@
 
 1. 检查网络：
 
-    ```bash
-    virsh net-list --all
-    ```
+  ```bash
+  virsh net-list --all
+  ```
 
    - 如果存在 `default` 网络但未启动，执行：
 
@@ -100,18 +100,18 @@
 
    - 如果不存在，可以新建 `/home/default-network.xml`：
 
-     ```xml
-     <network>
-       <name>default</name>
-       <forward mode='nat'/>
-       <bridge name='virbr0' stp='on' delay='0'/>
-       <ip address='192.168.44.1' netmask='255.255.255.0'>
-         <dhcp>
-           <range start='192.168.44.100' end='192.168.44.200'/>
-         </dhcp>
-       </ip>
-     </network>
-     ```
+    ```xml
+    <network>
+      <name>default</name>
+      <forward mode='nat'/>
+      <bridge name='virbr0' stp='on' delay='0'/>
+      <ip address='192.168.44.1' netmask='255.255.255.0'>
+        <dhcp>
+          <range start='192.168.44.100' end='192.168.44.200'/>
+        </dhcp>
+      </ip>
+    </network>
+    ```
 
 2. 确认 `192.168.44.0/24` 与现有网络不冲突，且没有其他网络占用 `virbr0`，然后执行：
 
@@ -121,7 +121,7 @@
     virsh net-autostart default
     ```
 
-3. 若网络已存在且正常运行，无需重复创建，也不要直接修改正在使用的网桥。
+3. 若网络已存在且正常运行时，无需重复创建，也不要直接修改正在使用的网桥。
 
 ## 2. 准备基础XML
 
@@ -140,8 +140,6 @@
 
 ### 2.2 XML示例
 
-> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
-
 以下普通虚拟机XML以 aarch64（ARM64）为例。运行 `uname -m` 查看宿主机架构。若输出为 `x86_64`，请按右列调整示例。
 
 | 配置项 | aarch64（ARM64） | x86_64（64位 x86） |
@@ -152,14 +150,13 @@
 | `<emulator>` 路径示例 | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
 | UEFI固件 | ARM64 UEFI | OVMF |
 
-两种配置均保留 `<os firmware='efi'>` 和 `<console>`。请安装对应架构的UEFI固件，使用同架构且支持UEFI启动的磁盘镜像，并将 `<emulator>` 和 `<disk>` 下的 `<source file='…'/>` 设为宿主机上的实际路径。x86_64 配置仅用于普通虚拟机，本文的NPU直通示例基于 aarch64。
+两种配置均保留 `<os firmware='efi'>` 和 `<console>`。请安装对应架构的UEFI固件，使用同架构且支持UEFI启动的磁盘镜像，并将 `<disk>` 下的 `<source file='…'/>` 设为宿主机上磁盘镜像的实际路径。x86_64 配置仅用于普通虚拟机。
 
 在宿主机创建 `/home/vm-base.xml`：
 
 ```xml
 <domain type='kvm'>
   <name>vm-base</name>
-  <seclabel type="none"></seclabel>
 
   <!-- 16 GiB 内存 -->
   <memory unit='GiB'>16</memory>
@@ -261,9 +258,9 @@ virsh console vm-base
 
 在宿主机查看DHCP租约：
 
-```bash
-virsh net-dhcp-leases default
-```
+    ```bash
+    virsh net-dhcp-leases default
+    ```
 
 也可以在虚拟机内查看：
 
@@ -422,8 +419,8 @@ numactl --hardware
 
 下面仅演示配置方法，假设：
 
-- 宿主机NUMA 0包含CPU 0～7。
-- 宿主机NUMA 1包含CPU 8～15。
+- 宿主机NUMA 0包含CPU 0 ～ 7。
+- 宿主机NUMA 1包含CPU 8 ～ 15。
 - 两个节点均有足够的可用内存。
 - 虚拟机使用16 vCPU、16 GiB内存，每个虚拟机NUMA分配8 vCPU和8 GiB内存。
 
@@ -545,4 +542,4 @@ free -h
 
 4. 普通虚拟机能够正常启动、登录和联网后，即可将相应XML作为NPU直通的基础配置。
 
-5. NPU直通由ub-device-manager补充bus instance和相关UB VFE（Virtual Function Entity，虚拟功能实体）的直通配置，具体操作见NPU直通指南。删除由ub-device-manager创建的NPU直通虚拟机时，应使用其删除命令，完成虚拟机和UB设备绑定资源的清理。
+5. NPU直通由ub-device-manager补充bus instance和相关UB VFE（Virt Function Entity，虚拟功能实体）的直通配置，具体操作见NPU直通指南。删除由ub-device-manager创建的NPU直通虚拟机时，应使用其删除命令，完成虚拟机和UB设备绑定资源的清理。

@@ -23,7 +23,7 @@ Ensure that the preceding environment meets the requirements. This document focu
 
 #### 2.1.1 Checking Virtualization Components
 
-To check whether the QEMU and libvirt virtualization components are installed, run the following command:
+The following command checks the RPM database. It may omit QEMU and libvirt installations built from source.
 
 ```bash
 rpm -q qemu libvirt python3-libvirt libvirt-client libvirt-devel
@@ -141,6 +141,8 @@ dmidecode-3.5-4.oe2403sp4.aarch64
 
 #### 2.2.2 Installing Virtualization Components
 
+If you have already built and installed QEMU and libvirt from source following the deployment guide, skip the installation command in step 1. Install `python3-libvirt` and `edk2-aarch64` if needed, then continue with the configuration.
+
 1. Run the following command to install the virtualization components libvirt and QEMU, python3-libvirt, and edk2-aarch64:
 
     ```bash
@@ -189,8 +191,6 @@ dmidecode-3.5-4.oe2403sp4.aarch64
     ```bash
     systemctl restart libvirtd
     ```
-
-    > **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
 
     The installation and passthrough examples use aarch64. Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
 

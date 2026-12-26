@@ -9,7 +9,7 @@
 | 命令 | 作用 |
 | --- | --- |
 | `ubdmctl npu list` | 查询本机NPU设备信息及绑定状态。 |
-| `ubdmctl npu bind` | 申请NPU对应的UB VFE（Virtual Function Entity，虚拟功能实体），并绑定到bus instance。 |
+| `ubdmctl npu bind` | 申请NPU对应的UB VFE（Virt Function Entity，虚拟功能实体），并绑定到bus instance。 |
 | `ubdmctl npu unbind` | 解绑指定bus instance下的相关UB设备。 |
 | `ubdmctl vm create` | 根据基础XML和NPU设备需求，定义并启动虚拟机。 |
 | `ubdmctl vm delete` | 删除虚拟机，并解绑其关联的UB设备。 |
@@ -88,29 +88,29 @@ ubdmctl npu list
 - 按ID申请：
 
   ```bash
-  ubdmctl npu bind --upi UPI --ids IDS
+  ubdmctl npu bind [--upi UPI] --ids IDS
   ```
 
 - 按数量申请：
 
   ```bash
-  ubdmctl npu bind --upi UPI --count COUNT
+  ubdmctl npu bind [--upi UPI] --count COUNT
   ```
 
 #### 参数说明
 
 | 参数 | 是否必填 | 说明 |
 | --- | --- | --- |
-| `--upi` | 是 | 用户隔离标识，十六进制字符串，范围为 `0x0001` ～ `0x0fff`。 |
+| `--upi` | 否 | 十六进制用户隔离标识，取值范围为 `0x0001` ～ `0x0fff`，默认为 `0x0001`。 |
 | `--ids` | 与 `--count` 二选一 | 指定设备ID，多个ID使用逗号分隔，不允许重复。 |
-| `--count` | 与 `--ids` 二选一 | 自动选择的空闲NPU数量，支持 `1`、`2`、`4`、`8`。 |
+| `--count` | 与 `--ids` 二选一 | 自动选择的空闲NPU数量，支持 `1`、`2`、`4`、`8`、`16`。 |
 | `--need_nic` | 否 | 是否同时申请NPU配套的Hi1825智能网卡VFE，默认 `false`。当为 `true` 时才允许传入 `--mac_list`、`--svlan`。 |
 | `--mac_list` | 否 | 为每张 NPU 的配套网卡 VFE 指定 MAC 地址，按 NPU 顺序对应。多个地址使用逗号分隔（`--mac_list 02:00:00:00:00:01,02:00:00:00:00:02`），也可以用方括号形式（`--mac_list [02:00:00:00:00:01,02:00:00:00:00:02]`）。开启 `--need_nic` 时可选：省略则服务端为每张 VFE 随机生成一个本地管理 MAC；提供时不能为空数组，数量必须等于 NPU 数量，地址不能重复。 |
 | `--svlan` | 否 | 写入每张配套网卡 VFE 的 S-VLAN ID，范围 `1`～`4094`，默认 `1`。 |
 
 > [!NOTE] 说明
 >
-> - 指定ID时，设备数量也只能为 `1`、`2`、`4` 或 `8` 个。
+> - 指定ID时，设备数量也只能为 `1`、`2`、`4`、`8` 或 `16` 个。
 > - NPU与配套的Hi1825智能网卡一一对应。
 > - `--need_nic` 需要显式传入布尔值，例如 `--need_nic true`。
 > - `--need_nic` 为 `false` 时不能传入 `--mac_list` 和 `--svlan`。
@@ -214,10 +214,18 @@ ubdmctl npu list
 
 #### 命令格式
 
+> [!NOTE] 说明
+>
+> 建议优先使用 `--xml_path` 指定宿主机上XML文件的绝对路径，例如 `/home/vm-base.xml`。相对路径以服务进程的工作目录为准。
+>
+> XML文件可存放在任意目录，但 `ub-device-manager` 服务账户需对各级目录有执行权限，对文件有读取权限。**请勿指定 `/root` 下的文件，服务账户通常无权访问该目录。**
+>
+> 也可使用 `--xml_text` 直接提交XML内容，两种方式二选一。
+
 ```bash
 ubdmctl vm create \
   --xml_path XML_PATH \
-  --upi UPI \
+  [--upi UPI] \
   --npu_ids IDS
 ```
 
@@ -227,9 +235,9 @@ ubdmctl vm create \
 | --- | --- | --- |
 | `--xml_path` | 与 `--xml_text` 二选一 | 服务端可读取的基础XML文件路径。 |
 | `--xml_text` | 与 `--xml_path` 二选一 | 基础XML文本。 |
-| `--upi` | 是 | 用户隔离标识，范围为 `0x0001` ～ `0x0fff`。创建普通虚拟机时也需要提供。 |
+| `--upi` | 否 | 十六进制用户隔离标识，取值范围为 `0x0001` ～ `0x0fff`，默认为 `0x0001`。 |
 | `--npu_ids` | 否 | 指定NPU设备ID，多个ID使用逗号分隔。 |
-| `--npu_count` | 否 | 自动选择的空闲NPU数量，支持 `1`、`2`、`4`、`8`。 |
+| `--npu_count` | 否 | 自动选择的空闲NPU数量，支持 `1`、`2`、`4`、`8`、`16`。 |
 | `--need_nic` | 否 | 是否同时申请配套智能网卡VFE，默认 `false`。为 `true` 时才允许传入 `--mac_list`、`--svlan`。 |
 | `--mac_list` | 否 | 为每张 NPU 的配套网卡 VFE 指定 MAC 地址，按 NPU 顺序对应。多个地址使用逗号分隔（`--mac_list 02:00:00:00:00:01,02:00:00:00:00:02`），也可以用方括号形式（`--mac_list [02:00:00:00:00:01,02:00:00:00:00:02]`）。开启 `--need_nic` 时可选：省略则服务端为每张 VFE 随机生成一个本地管理 MAC；提供时不能为空数组，数量必须等于 NPU 数量，地址不能重复。 |
 | `--svlan` | 否 | 写入每张配套网卡 VFE 的 S-VLAN ID，范围 `1`～`4094`，默认 `1`。 |
@@ -240,7 +248,7 @@ ubdmctl vm create \
 
 - `--xml_path` 与 `--xml_text` 必须二选一。
 - 请求NPU时，`--npu_ids` 与 `--npu_count` 二选一。
-- 指定设备ID时，不允许重复，数量只能为1、2、4或8个。
+- 指定设备ID时，不允许重复，数量只能为1、2、4、8或16个。
 - 创建普通虚拟机时，省略 `--npu_ids` 和 `--npu_count`，不要传入 `--npu_count 0`。
 - `--need_nic true` 随NPU请求使用，不是独立申请网卡的入口。
 - `--mac_list` 为可选，省略时服务端为每张配套VFE随机生成MAC；提供时地址数量等于NPU数量，且不能重复；显式传空数组（如 `--mac_list []`）会被服务端拒绝（422），不会随机生成。
@@ -249,7 +257,12 @@ ubdmctl vm create \
 
 #### 基础XML要求
 
-> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+**aarch64 NPU直通虚拟机必配项**
+
+在本文的部署环境中，无论通过 `--xml_path` 指定文件，还是通过 `--xml_text` 传入文本，都必须在基础XML中配置以下两项。ub-device-manager不会自动补充这些字段。
+
+- 在 `<devices>` 下指定 `<emulator>/usr/bin/qemu-system-aarch64</emulator>`。当宿主机上存在多个QEMU版本时，该路径可确保libvirt使用支持UB直通的配套QEMU。
+- 在 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`，与 `<devices>` 同级，关闭该虚拟机的libvirt安全标签限制。缺少此配置时，QEMU可能因无权访问 `/dev/ubmempfd` 而无法启动虚拟机。
 
 普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
 
