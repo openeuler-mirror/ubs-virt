@@ -154,8 +154,9 @@ class BindNpuDeviceTask(AsyncTask):
                     request.upi, request.ids, request.count, request.need_nic, request.mac_list)
         self._validate_request(request)
         inventory = await self.npu_client.get_host_ub_devices()
+        create_request = self.context.get(CREATE_VM_REQUEST_CONTEXT_KEY)
+        hot_reset = bool(create_request and create_request.cvm)
         try:
-            create_request = self.context.get(CREATE_VM_REQUEST_CONTEXT_KEY)
             policy = create_request.affinity_policy if create_request else None
             affinity_args = {}
             if policy is not None:
@@ -195,7 +196,7 @@ class BindNpuDeviceTask(AsyncTask):
         logger.debug("Resolved devices: %s", device_list)
         # bind_devices allocates devices and retrieves memory mapping data atomically, rolling back on failure.
         bus_guid, tid, uba, size = await self.npu_client.bind_devices(
-            AllocDevicesParams(upi=request.upi, device_list=device_list)
+            AllocDevicesParams(upi=request.upi, device_list=device_list, hot_reset=hot_reset)
         )
         self.context.set(BOUND_DEVICES_CONTEXT_KEY, [device.model_dump() for device in devices])
         self.context.set(H2N_NIC_PAIRS_CONTEXT_KEY, nic_pairs)

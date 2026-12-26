@@ -15,7 +15,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from test.helpers import run_task
 
-from ub_device_manager.app.models import BindNpuDeviceRequest, BindNpuDeviceResult, BoundUbDevice
+from ub_device_manager.app.models import (
+    BindNpuDeviceRequest,
+    BindNpuDeviceResult,
+    BoundUbDevice,
+    CreateVmRequest,
+)
 from ub_device_manager.constants import (
     BIND_REQUEST_CONTEXT_KEY,
     BIND_RESULT_CONTEXT_KEY,
@@ -199,9 +204,25 @@ class TestBindNpuDeviceTaskExecute:
 
         params = mock_bind.call_args.args[0]
         assert params.upi == "0x0f"
+        assert params.hot_reset is False
         assert [(item.device_id, item.device_type) for item in params.device_list] == [("0-1", "NPU")]
         assert context.get(BOUND_DEVICES_CONTEXT_KEY) == [{"id": "0-1", "guid": "guid-0-1", "type": "NPU"}]
         assert context.get(BIND_RESULT_CONTEXT_KEY).bus_guid == "bus-1"
+
+    @patch.object(NpuClient, "get_host_ub_devices", new_callable=AsyncMock)
+    @patch.object(NpuClient, "bind_devices", new_callable=AsyncMock)
+    async def test_cvm_create_request_enables_hot_reset(self, mock_bind, mock_get):
+        mock_get.return_value = [device("0-1")]
+        mock_bind.return_value = ("bus-1", 1, 2, 3)
+
+        await run_task(BindNpuDeviceTask(), {
+            BIND_REQUEST_CONTEXT_KEY: BindNpuDeviceRequest(upi="0x1", count=1),
+            CREATE_VM_REQUEST_CONTEXT_KEY: CreateVmRequest(
+                upi="0x1", xml_text="<domain/>", npu_count=1, cvm=True,
+            ),
+        })
+
+        assert mock_bind.call_args.args[0].hot_reset is True
 
     @patch.object(NpuClient, "get_host_ub_devices", new_callable=AsyncMock)
     @patch.object(NpuClient, "bind_devices", new_callable=AsyncMock)

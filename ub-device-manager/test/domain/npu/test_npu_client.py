@@ -313,7 +313,21 @@ class TestBindDevices:
             upi="0f",
             bus_guid="",
             device_list=[{"device_id": "1-1", "device_type": "NPU"}],
+            hot_reset=False,
         )
+
+    @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
+    @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-guid", None))
+    async def test_forwards_hot_reset(self, mock_alloc, mock_query):
+        params = AllocDevicesParams(
+            upi="0x0f",
+            device_list=[DeviceRef(device_id="1-1", device_type="NPU")],
+            hot_reset=True,
+        )
+
+        await NpuClient().bind_devices(params)
+
+        assert mock_alloc.call_args.kwargs["hot_reset"] is True
 
     @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(1, 2, 3))
     @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus", None))
