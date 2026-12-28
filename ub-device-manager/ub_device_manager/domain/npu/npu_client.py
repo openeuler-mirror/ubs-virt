@@ -328,16 +328,15 @@ class NpuClient:
     async def bind_devices(self, params: AllocDevicesParams) -> tuple[str, int, int, int]:
         """Allocate devices and retrieve mapping data, releasing devices if retrieval fails."""
         from ubse.ubs_engine_npu import alloc_devices, free_devices, query_uba_tid_size
-        device_list = [device.model_dump() for device in params.device_list]
+        alloc_params = params.model_dump()
         # UBSE accepts UPI values without the 0x prefix.
-        ubse_upi = params.upi[2:] if params.upi.lower().startswith("0x") else params.upi
-        bus_guid, _ = await asyncio.to_thread(
-            alloc_devices,
-            upi=ubse_upi,
-            bus_guid=params.bus_guid,
-            device_list=device_list,
-            hot_reset=params.hot_reset,
-        )
+        upi = alloc_params["upi"]
+        alloc_params["upi"] = upi[2:] if upi.lower().startswith("0x") else upi
+        # Older UBSE interfaces do not accept hot_reset; omit it when it stays at the default.
+        if not alloc_params["hot_reset"]:
+            alloc_params.pop("hot_reset")
+        device_list = alloc_params["device_list"]
+        bus_guid, _ = await asyncio.to_thread(alloc_devices, **alloc_params)
         try:
             tid, uba, size_mb = await asyncio.to_thread(
                 query_uba_tid_size,
