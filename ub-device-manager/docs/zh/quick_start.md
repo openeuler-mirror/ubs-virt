@@ -114,6 +114,8 @@ cd ubs-virt/ub-device-manager
 
 ### 3.2 安装并配置libvirt和QEMU
 
+若已按配套指导编译安装QEMU和libvirt，请跳过步骤1中的安装命令，按需补齐 `python3-libvirt` 和 `edk2-aarch64` 后继续配置。请确保 `/usr/bin/qemu-system-aarch64` 指向支持UB直通的配套QEMU。
+
 1. 安装虚拟化组件及UEFI固件：
 
     ```bash
@@ -200,7 +202,7 @@ cd ubs-virt/ub-device-manager
     /etc/ub_device_manager/ub_device_manager.toml
     ```
 
-2. 配置项说明见[配置文件说明](./configuration.md)。libvirt的 `auth_unix_rw = "none"` 应已按[安装并配置libvirt和QEMU](#32-安装并配置libvirt和QEMU)配置并重启生效；已有环境也需要检查，配置说明见[安装部署指导](./install.md#222-安装虚拟化组件)。
+2. 配置项说明见[配置文件说明](./configuration.md)。libvirt的 `auth_unix_rw = "none"` 应已按[安装并配置libvirt和qemu](#32-安装并配置libvirt和qemu)配置并重启生效；已有环境也需要检查，配置说明见[安装部署指导](./install.md#222-安装虚拟化组件)。
 
 3. 将 `ub-device-manager` 服务账户加入 `ubse` 组：
 
@@ -252,7 +254,7 @@ cd ubs-virt/ub-device-manager
 > NPU直通虚拟机前，需要确保宿主机的SMBIOS表的type 131信息符合要求。
 执行以下dmidecode命令，读取SMBIOS表中类型编号为131的记录。
 
-```bash
+```text
 dmidecode -t 131
 ```
 
@@ -324,7 +326,7 @@ OEM-specific Type
 
 2. 本例使用 `default` 网络。回显示例如下，表示该网络已启动并设置为自动启动：
 
-    ```output
+    ```text
     Name      State    Autostart   Persistent
     --------------------------------------------
     default   active   yes         yes
@@ -334,7 +336,18 @@ OEM-specific Type
 
 ### 4.3 准备基础XML
 
-> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+> [!NOTE] 说明
+>
+> 建议优先使用 `--xml_path` 指定宿主机上XML文件的绝对路径，例如 `/home/vm-npu.xml`。相对路径以服务进程的工作目录为准。
+>
+> XML文件可存放在任意目录，但 `ub-device-manager` 服务账户需对各级目录有执行权限，对文件有读取权限。**请勿指定 `/root` 下的文件，服务账户通常无权访问该目录。**
+>
+> 也可使用 `--xml_text` 直接提交XML内容，两种方式二选一。
+
+**aarch64 NPU直通虚拟机必配项**
+
+- 在 `<devices>` 下指定 `<emulator>/usr/bin/qemu-system-aarch64</emulator>`。当宿主机上存在多个QEMU版本时，该路径可确保libvirt使用支持UB直通的配套QEMU。
+- 在 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`，与 `<devices>` 同级，关闭该虚拟机的libvirt安全标签限制。缺少此配置时，QEMU可能因无权访问 `/dev/ubmempfd` 而无法启动虚拟机。
 
 本例的基础XML配置如下：
 
@@ -351,19 +364,21 @@ OEM-specific Type
 
 ```bash
 vi /home/vm-npu.xml
+chown root:ub-device-manager /home/vm-npu.xml
+chmod 0640 /home/vm-npu.xml
 ```
 
-以下普通虚拟机XML以 aarch64（ARM64）为例。运行 `uname -m` 查看宿主机架构。若输出为 `x86_64`，请按右列调整示例。
+本例使用aarch64（ARM64）基础XML。可运行 `uname -m` 查看宿主机架构。若仅创建普通虚拟机，可按实际安装路径调整 `<emulator>`。
 
 | 配置项 | aarch64（ARM64） | x86_64（64位 x86） |
 | --- | --- | --- |
 | `<os>` 下的 `<type>` | `<type arch='aarch64' machine='virt'>hvm</type>` | `<type arch='x86_64' machine='q35'>hvm</type>` |
 | `<features>` | 保留 `<acpi/>` 和 `<gic version='3'/>` | 保留 `<acpi/>`，删除 `<gic>` |
 | `<serial>` 下的 `<target>` | `<target type='system-serial' port='0'/>` | `<target type='isa-serial' port='0'/>` |
-| `<emulator>` 路径示例 | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
+| `<emulator>` 路径 | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
 | UEFI固件 | ARM64 UEFI | OVMF |
 
-两种配置均保留 `<os firmware='efi'>` 和 `<console>`。请安装对应架构的UEFI固件，使用同架构且支持UEFI启动的磁盘镜像，并将 `<emulator>` 和 `<disk>` 下的 `<source file='…'/>` 设为宿主机上的实际路径。x86_64 配置仅用于普通虚拟机，本文的NPU直通示例基于 aarch64。
+两种配置均保留 `<os firmware='efi'>` 和 `<console>`。请安装对应架构的UEFI固件，使用同架构且支持UEFI启动的磁盘镜像，并将 `<disk>` 下的 `<source file='…'/>` 设为宿主机上磁盘镜像的实际路径。x86_64 配置仅用于普通虚拟机。
 
 按宿主机架构调整以下内容并保存：
 
@@ -396,7 +411,7 @@ vi /home/vm-npu.xml
   <clock offset='utc'/>
 
   <devices>
-    <emulator>/usr/libexec/qemu-kvm</emulator>
+    <emulator>/usr/bin/qemu-system-aarch64</emulator>
 
     <disk type='file' device='disk'>
       <driver name='qemu' type='qcow2'/>
@@ -466,9 +481,9 @@ ubdmctl npu list
     ```
 
 > [!NOTE] 说明
-> `--upi` 为用户隔离标识，应按实际业务分配，取值范围为 `0x0001` ～ `0x0fff`。
+> `--upi` 默认为 `0x0001`。需要隔离时，请显式指定分配的用户隔离标识，取值范围为 `0x0001` ～ `0x0fff`。
 
-如需同时申请NPU配套的Hi1825智能网卡VFE（Virtual Function Entity，虚拟功能实体），在创建命令中增加以下参数：
+如需同时申请NPU配套的Hi1825智能网卡VFE（Virt Function Entity，虚拟功能实体），在创建命令中增加以下参数：
 
 ```text
 --need_nic true
@@ -506,16 +521,68 @@ ubdmctl npu list
 
 4. 如需使用SSH登录，应按实际环境配置虚拟机网络、SSH服务和认证方式。
 
-5. 虚拟机创建成功并不代表虚拟机内的NPU驱动已就绪。登录虚拟机后，还需要安装与服务器产品配套的HDK（Hardware Developer Kit，硬件开发工具包）驱动，并按配套说明验证NPU功能。
+5. 虚拟机创建成功并不代表虚拟机内的NPU驱动已就绪。登录虚拟机后，还需要安装与服务器产品配套的HDK （Hardware Developer Kit，硬件开发工具包）驱动，并按配套说明验证NPU功能。
 
-## 8. 删除示例虚拟机
+## 8. 虚拟机生命周期管理
 
-不再使用时，请在宿主机执行以下命令：
+### 8.1 关闭和启动虚拟机
+
+通过 `ubdmctl vm create` 创建虚拟机后，可在宿主机上使用以下命令管理虚拟机的运行状态。
+
+| 操作 | 命令 |
+| --- | --- |
+| 查看虚拟机状态 | `virsh domstate vm-npu` |
+| 正常关机 | `virsh shutdown vm-npu` |
+| 强制停止 | `virsh destroy vm-npu` |
+| 启动虚拟机 | `virsh start vm-npu` |
+
+**关闭虚拟机不会解除NPU绑定，虚拟机占用的NPU资源不会释放回宿主机。** 在宿主机未重启且设备绑定仍然有效的情况下，可使用 `virsh start vm-npu` 重新启动虚拟机。
+
+### 8.2 删除虚拟机
+
+不再使用虚拟机时，请先保存业务数据并正常关机。直接删除运行中的虚拟机会强制停止虚拟机。
+
+在宿主机上执行以下命令，删除虚拟机定义并解除设备绑定。
 
 ```bash
 ubdmctl vm delete vm-npu
 ```
 
+该命令会保留虚拟机磁盘镜像文件。虚拟机内已安装的操作系统、软件以及已写入磁盘的业务数据均保留在原磁盘镜像中。重新创建NPU直通虚拟机时，在基础XML中指定原磁盘镜像，即可继续使用原有系统和业务环境。
+
+执行以下命令，确认虚拟机列表中已无 `vm-npu`，且NPU列表中原直通NPU的 `bus_guid` 字段为空。
+
+```bash
+virsh list --all
+ubdmctl npu list
+```
+
 > [!NOTE] 说明
-> 应通过ub-device-manager完成虚拟机删除和相关设备解绑。
-> 仅执行 `virsh undefine` 不会调用UBS Engine释放设备绑定。
+>
+> 即使虚拟机已关机，也请勿直接使用 `virsh undefine` 删除虚拟机定义。该命令不会调用UBS Engine解除设备绑定，导致NPU仍被占用。
+
+### 8.3 宿主机重启注意事项
+
+若未提前删除虚拟机，宿主机重启后，原直通NPU对应的UB VFE会丢失且无法恢复。无论重启前虚拟机处于运行还是关机状态，均无法再通过 `virsh start` 直接启动原虚拟机。
+
+**重启前**，待虚拟机正常关机后，删除虚拟机并确认原直通NPU的 `bus_guid` 字段为空。
+
+```bash
+ubdmctl vm delete vm-npu
+ubdmctl npu list
+```
+
+**重启后**，检查是否仍存在原虚拟机定义及设备绑定。
+
+```bash
+virsh list --all
+ubdmctl npu list
+```
+
+> [!NOTE] 说明
+>
+> 若原虚拟机定义仍存在，确认虚拟机已关机且原设备绑定已失效后，执行 `virsh undefine vm-npu --nvram` 清理残留的虚拟机定义及其NVRAM文件。
+>
+> 若未配置大页持久化预留及UB驱动开机自动加载，需重新分配大页并加载UB直通相关内核模块。
+
+确认基础XML中指定的原磁盘镜像文件仍然存在，按照原配置执行 `ubdmctl vm create` 重新创建NPU直通虚拟机，即可继续使用原有系统和业务环境。

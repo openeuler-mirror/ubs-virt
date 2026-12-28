@@ -34,7 +34,6 @@ from ub_device_manager.constants import (
 from ub_device_manager.domain.npu import npu_client as npu_client_module
 from ub_device_manager.domain.npu.npu_client import AffinityDeviceInfo, NpuClient, ProductType, UbDeviceInfo
 from ub_device_manager.domain.npu.npu_tasks import (
-    ALLOWED_DEVICE_COUNTS,
     BindNpuDeviceTask,
     ConfigureNpuNicTask,
     QueryNpuTask,
@@ -96,7 +95,6 @@ class TestBindNpuDeviceRequestValidation:
             (BindNpuDeviceRequest(upi="0x1"), "exactly one"),
             (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], count=1), "exactly one"),
             (BindNpuDeviceRequest(upi="0x1", ids=["1-1", "1-1"]), "repetitive"),
-            (BindNpuDeviceRequest.model_construct(upi="0x1", ids=["1-1", "1-2", "1-3"], count=None, need_nic=False), "1/2/4/8"),
             (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], need_nic=True, mac_list=[MAC_1, "02:00:00:00:00:02"]), "one MAC address per NPU"),
             (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], need_nic=True, mac_list=["not-a-mac"]), "Invalid MAC address"),
             (BindNpuDeviceRequest(upi="0x1", ids=["1-1"], need_nic=True, mac_list=["ff:00:00:00:00:01"]), "must be unicast"),
@@ -142,8 +140,12 @@ class TestBindNpuDeviceRequestValidation:
                                      mac_list=["02:00:00:00:00:0A", "02:00:00:00:00:0a"]),
             )
 
-    async def test_allowed_counts_are_stable(self):
-        assert ALLOWED_DEVICE_COUNTS == {1, 2, 4, 8}
+    async def test_explicit_ids_determine_mac_count(self):
+        request = BindNpuDeviceRequest(ids=["1-1", "1-2", "1-3"], need_nic=True)
+
+        BindNpuDeviceTask._validate_request(request)
+
+        assert len(request.mac_list) == len(request.ids)
 
 
 class TestBindNpuDeviceTaskExecute:
@@ -316,7 +318,7 @@ class TestConfigureNpuNicTaskExecute:
     @patch.object(NpuClient, "free_devices", new_callable=AsyncMock)
     @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock, side_effect=RuntimeError("set failed"))
     async def test_failure_releases_devices_and_is_wrapped(self, mock_configure, mock_free):
-        with pytest.raises(NicConfigurationFailed, match="set failed"):
+        with pytest.raises(NicConfigurationFailed, match="NIC MAC/VFE configuration failed"):
             await run_task(
                 ConfigureNpuNicTask(),
                 {
@@ -332,7 +334,7 @@ class TestConfigureNpuNicTaskExecute:
     @patch.object(NpuClient, "free_devices", new_callable=AsyncMock, side_effect=RuntimeError("free failed"))
     @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock, side_effect=RuntimeError("set failed"))
     async def test_release_failure_keeps_original_error(self, mock_configure, mock_free):
-        with pytest.raises(NicConfigurationFailed, match="set failed"):
+        with pytest.raises(NicConfigurationFailed, match="NIC MAC/VFE configuration failed"):
             await run_task(
                 ConfigureNpuNicTask(),
                 {

@@ -4,15 +4,13 @@
 
 本文适用于需要自行配置XML的开发者，按照“准备基础XML → 绑定设备 → 配置UB直通与Type 131 → 定义并启动虚拟机”的顺序说明，并提供验证和清理步骤。
 
-使用 `ubdmctl vm create` 自动创建虚拟机的用户，可直接参考[快速开始](./quick_start.md)。组件会自动完成设备绑定和相关XML配置，无需执行本文的手动流程。
+使用 `ubdmctl vm create` 时，组件会自动完成设备绑定并补充UB直通和SMBIOS Type 131配置，无需执行本文的手动流程。
 
 ## 1. 准备基础XML
 
-> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
-
 本文的安装和直通环境以 aarch64 为例。普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
 
-参照[普通虚拟机创建指导](./vm_basics.md)准备已验证可用的基础XML、独立磁盘、网络和大页资源，保存至 `/home/vm-npu-manual.xml`，将虚拟机名称设为 `vm-npu-manual`。
+参照[普通虚拟机创建指导](./vm_basics.md)准备独立磁盘、网络和大页资源。按[快速开始](./quick_start.md)第4.3节的NPU直通要求准备基础XML，将虚拟机名称设为 `vm-npu-manual`，并保存至 `/home/vm-npu-manual.xml`。
 
 > [!NOTE] 说明
 > 基础XML暂不包含UB controller、UB hostdev或 `ubmem_vmmu` 参数。
@@ -31,7 +29,7 @@
     ubdmctl npu bind --upi 0x000f --ids 1-1
     ```
 
-3. 如需同时申请配套Hi1825网卡VFE（Virtual Function Entity，虚拟功能实体），增加 `--need_nic true`。参数说明见[CLI使用指南](cli_userguide.md)。
+3. 如需同时申请配套Hi1825网卡VFE（Virt Function Entity，虚拟功能实体），增加 `--need_nic true`。参数说明见[CLI 使用指南](cli_userguide.md)。
 
 4. 保存本次返回的 `bus_guid`、`tid`、`uba`、`size` 和完整的 `devices` 列表。以下是单设备返回数据示例：
 
@@ -116,7 +114,7 @@
 ```
 
 > [!NOTE] 说明
-> 每条 `devices` 记录对应一个hostdev，配套 `NIC_VFE` 使用相同的节点结构。多设备时，按返回列表顺序设置各自GUID、递增的 `eid` 和 `tport`，使用不同的alias，并同步调整controller的 `ports num`。例如返回8台设备时，controller的端口数为 `8`，hostdev的 `eid` 为 `0x2` ～ `0x9`，`tport` 为 `0` ～ `7`。
+> 每条 `devices` 记录对应一个hostdev，配套 `NIC_VFE` 使用相同的节点结构。多设备时，按返回列表顺序设置各自GUID、递增的 `eid` 和 `tport`，使用不同的alias，并同步调整controller的 `ports num`。例如返回8条设备时，controller的端口数为 `8`，hostdev的 `eid` 为 `0x2` ～ `0x9`，`tport` 为 `0` ～ `7`。
 
 ### 4.3 添加设备映射参数
 
@@ -138,7 +136,7 @@
 SMBIOS Type 131是产品使用的OEM扩展记录，其中包含 `UB INFO` 及服务器组网信息。将这些信息提供给虚拟机后，配套NPU驱动安装程序可据此感知服务器类型，按产品规则选择UB或PCIe驱动安装路径。
 本节适用于openEuler 24.03 LTS SP4的配套环境，需要libvirt和QEMU已适配Type 131 XML字段及其客体呈现功能。 
 使用 `ubdmctl vm create` 自动创建NPU直通虚拟机时，当前UBDM已负责读取、解析并补充这些字段，用户无需手动添加。
-仅绑定NPU进行XML配置的用户，需要对宿主机Type 131信息字段进行转换，并进行XML字段补充。
+仅绑定NPU进行XML配置的用户，需要对宿主机type 131信息字段进行转换，并进行xml字段补充。
 
 #### 4.4.2 读取宿主机记录
 

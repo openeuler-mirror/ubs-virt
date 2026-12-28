@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from ub_device_manager.ub_dm_sdk.models import (
+    BindNpuDeviceRequest,
     CreateVmRequest,
     SsuAllocSpaceReq,
     SsuAllocStrategy,
@@ -23,9 +24,10 @@ from ub_device_manager.ub_dm_sdk.models import (
 
 
 class TestCreateVmRequest:
-    async def test_upi_is_required(self):
+    async def test_upi_defaults_only_when_omitted(self):
+        assert CreateVmRequest().upi == "0x0001"
         with pytest.raises(ValidationError):
-            CreateVmRequest()
+            CreateVmRequest(upi=None)
 
     async def test_extra_fields_are_forbidden(self):
         with pytest.raises(ValidationError):
@@ -41,6 +43,13 @@ class TestCreateVmRequest:
     async def test_negative_npu_count_is_rejected(self):
         with pytest.raises(ValidationError):
             CreateVmRequest(upi="0x1", npu_count=-1)
+
+
+class TestBindNpuDeviceRequest:
+    async def test_upi_defaults_only_when_omitted(self):
+        assert BindNpuDeviceRequest().upi == "0x0001"
+        with pytest.raises(ValidationError):
+            BindNpuDeviceRequest(upi=None)
 
 
 class TestSsuModels:

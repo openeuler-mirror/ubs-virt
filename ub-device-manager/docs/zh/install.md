@@ -23,7 +23,7 @@
 
 #### 2.1.1 检查虚拟化组件
 
-检查QEMU、libvirt虚拟化组件是否已安装，执行以下命令：
+以下命令仅查询RPM安装记录。通过源码编译安装的QEMU和libvirt可能不会出现在查询结果中。
 
 ```bash
 rpm -q qemu libvirt python3-libvirt libvirt-client libvirt-devel
@@ -141,6 +141,8 @@ dmidecode-3.5-4.oe2403sp4.aarch64
 
 #### 2.2.2 安装虚拟化组件
 
+若已按配套指导编译安装QEMU和libvirt，请跳过步骤1中的安装命令，按需补齐 `python3-libvirt` 和 `edk2-aarch64` 后继续配置。
+
 1. 执行以下命令，进行虚拟化libvirt、QEMU、python3-libvirt、edk2-aarch64的安装：
 
     ```bash
@@ -189,8 +191,6 @@ dmidecode-3.5-4.oe2403sp4.aarch64
     ```bash
     systemctl restart libvirtd
     ```
-
-    > **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
 
     本文的安装和直通环境以 aarch64 为例。普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
 
@@ -259,7 +259,7 @@ UBS Engine的访问授权在安装ub-device-manager RPM、创建服务账户后�
     > [!NOTE] 说明
     >
     > - 回显示例中，Header and Data内容中，第5个字节为00。
-    > - SMBIOS中的Header and Data，第5个字节为Flag字段，表示BMC获取情况，00表示获取成功，FF表示获取失败，需保证BMC获取成功，否则会影响后续NPU直通虚拟机流程。
+    > - smbios中的Header and Data，第5个字节为Flag字段，表示BMC获取情况，00表示获取成功，FF表示获取失败，需保证BMC获取成功，否则会影响后续NPU直通虚拟机流程。
 
 #### 2.2.5 安装Python依赖（可选）
 
@@ -295,7 +295,7 @@ python3.11 -c \
 
 ### 3.1 安装RPM
 
-1. 进入ub-device-manager RPM所在目录，查看待安装的软件包：
+1. 进入ub-device-manager RPM软件包所在目录，查看待安装的软件包：
 
     ```bash
     ls -lh ub-device-manager-*.aarch64.rpm
@@ -417,7 +417,7 @@ ubdmctl npu list
 
 回显示例：
 
-```output
+```text
 ✔ Execution successful.
 ┏━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┓
 ┃ id  ┃ guid                                  ┃ bus_guid ┃

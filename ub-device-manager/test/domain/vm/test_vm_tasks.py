@@ -380,13 +380,13 @@ class TestBuildAndStartVmTask:
 
     @patch.object(NpuClient, "free_devices", new_callable=AsyncMock)
     @patch.object(NpuClient, "clear_nic_configs", new_callable=AsyncMock)
-    @patch.object(NpuClient, "configure_nics", new_callable=AsyncMock,
-                  side_effect=ValueError("mac_list is required when need_nic is true"))
+    @patch.object(NpuClient, "_run_nic_command", side_effect=[None, RuntimeError("set SVLAN failed")])
+    @patch.object(NpuClient, "_find_interface", return_value="eth0")
     @patch("ub_device_manager.domain.vm.vm_tasks.wait_h2n_healthy", new_callable=AsyncMock)
     @patch.object(VMClient, "define_and_start", new_callable=AsyncMock)
     async def test_nic_configuration_failure_is_wrapped_and_rolls_back(
-            self, mock_define, mock_wait, mock_configure, mock_clear, mock_free):
-        with pytest.raises(NicConfigurationFailed, match="mac_list is required"):
+            self, mock_define, mock_wait, mock_find, mock_run, mock_clear, mock_free):
+        with pytest.raises(NicConfigurationFailed, match="NIC MAC/VFE configuration failed"):
             await run_task(BuildAndStartVmTask(), {
                 VM_XML_CONTEXT_KEY: VALID_XML,
                 BIND_RESULT_CONTEXT_KEY: make_bind_result(),
@@ -396,7 +396,7 @@ class TestBuildAndStartVmTask:
             })
 
         mock_define.assert_not_awaited()
-        mock_clear.assert_not_awaited()
+        mock_clear.assert_awaited_once_with([("eth0", "7")])
         mock_free.assert_awaited_once()
 
     @patch.object(NpuClient, "free_devices", new_callable=AsyncMock)

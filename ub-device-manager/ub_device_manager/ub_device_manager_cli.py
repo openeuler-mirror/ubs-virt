@@ -23,12 +23,6 @@ from rich.table import Table
 from rich.tree import Tree
 import yaml
 
-# Strip system proxy environment variables at the process level
-os.environ.pop("http_proxy", None)
-os.environ.pop("https_proxy", None)
-os.environ.pop("HTTP_PROXY", None)
-os.environ["no_proxy"] = "localhost,127.0.0.1"
-os.environ["NO_PROXY"] = "localhost,127.0.0.1"
 
 UDS_PATH = os.getenv("UBDM_UDS_PATH", "/var/run/ub_device_manager/ub_device_manager.sock")
 
@@ -92,7 +86,7 @@ def get_server_client() -> httpx.Client:
     return httpx.Client(
         base_url="http://ub-device-manager",
         timeout=1200,
-        proxy=None,
+        trust_env=False,
         transport=transport
     )
 

@@ -60,8 +60,6 @@ logger = logging.getLogger(__name__)
 UPI_PATTERN = re.compile(r"^0[xX][0-9a-fA-F]{1,4}$")
 UPI_MAX = 0x0FFF
 UPI_MIN = 0x0001
-# A single NPU binding request may contain only 1, 2, 4, or 8 devices.
-ALLOWED_DEVICE_COUNTS = {1, 2, 4, 8}
 
 
 class QueryNpuTask(AsyncTask):
@@ -104,10 +102,6 @@ class BindNpuDeviceTask(AsyncTask):
         if request.ids and len(set(request.ids)) != len(request.ids):
             raise InvalidBindDeviceRequest("repetitive device ids are not allowed")
         requested_count = len(request.ids) if request.ids else request.count
-        if requested_count not in ALLOWED_DEVICE_COUNTS:
-            raise InvalidBindDeviceRequest(
-                f"requested device count must be one of 1/2/4/8, got {requested_count}"
-            )
         BindNpuDeviceTask._resolve_nic_options(request, requested_count)
 
     @staticmethod
@@ -131,7 +125,7 @@ class BindNpuDeviceTask(AsyncTask):
                 raise InvalidBindDeviceRequest(str(exc)) from exc
         if request.mac_list is None:
             request.mac_list = generate_mac_list(expected_count)
-            logger.info("No mac_list provided, generated MAC addresses: %s", request.mac_list)
+            logger.info("No mac_list provided, generated %d MAC addresses", len(request.mac_list))
             return
         if not request.mac_list:
             raise InvalidBindDeviceRequest("mac_list must not be empty")
@@ -150,8 +144,8 @@ class BindNpuDeviceTask(AsyncTask):
 
     async def execute(self) -> None:
         request: BindNpuDeviceRequest = self.context.get(BIND_REQUEST_CONTEXT_KEY)
-        logger.info("Bind NPU request: upi=%s, ids=%s, count=%s, need_nic=%s, mac_list=%s",
-                    request.upi, request.ids, request.count, request.need_nic, request.mac_list)
+        logger.info("Bind NPU request: upi=%s, ids=%s, count=%s, need_nic=%s",
+                    request.upi, request.ids, request.count, request.need_nic)
         self._validate_request(request)
         inventory = await self.npu_client.get_host_ub_devices()
         create_request = self.context.get(CREATE_VM_REQUEST_CONTEXT_KEY)
@@ -241,11 +235,11 @@ class ConfigureNpuNicTask(AsyncTask):
         try:
             await self.npu_client.configure_nics(nic_pairs, request.mac_list, svlan=request.svlan)
         except Exception as exc:
-            logger.error("Failed to configure NIC VFE, pfe pairs: %s, error: %s", nic_pairs, exc)
+            logger.error("Failed to configure NIC VFE, pfe pairs: %s, error: %s", nic_pairs, type(exc).__name__)
             await self._release_devices(bind_result)
-            raise NicConfigurationFailed(ensure_terminal_period(str(exc))) from exc
-        logger.info("Configured NIC VFE MAC addresses: %s, svlan: %s, pfe pairs: %s",
-                    request.mac_list, svlan, nic_pairs)
+            raise NicConfigurationFailed() from exc
+        logger.info("Configured NIC VFEs, svlan: %s, pfe pairs: %s",
+                    svlan, nic_pairs)
 
     async def _release_devices(self, bind_result: BindNpuDeviceResult) -> None:
         device_list = [

@@ -28,7 +28,7 @@ The component receives the base VM XML prepared by the user, connects device sel
 | Custom `AsyncTaskChain` | Splits an operation into sequentially executed tasks, shares request context, and supports named locks and exception handling. |
 | HTTPX | Synchronous HTTP client for the SDK and CLI, accessing the service through UDS. |
 | Typer, Rich, PyYAML | Generates the CLI based on the local OpenAPI contract, parses command parameters, and displays tables, tree results, and error information. |
-| defusedxml, ElementTree | The former parses and checks input XML, and the latter builds and serializes output XML. |
+| defusedxml.ElementTree | Parses XML and serializes the VM configuration built from the returned nodes. |
 | logging, ContextVar | Writes logs and passes request IDs and task context in asynchronous requests. |
 | systemd, TOML | Manages service processes and running parameters. |
 
@@ -64,7 +64,7 @@ The component receives the base VM XML prepared by the user, connects device sel
 | `POST /vm/create` | XML preparation, device binding, XML build, and startup task chain. | Creation completion message. |
 | `DELETE /vm/{name}` | VM deletion and device unbinding task chain. | Deletion completion message. |
 
-FastAPI validates requests using the server-side `app/models.py`. The task layer further validates the choice between the two XML inputs, the mutual exclusivity of device IDs and counts, duplicate IDs, allowed counts, and whether devices are idle. Currently, the supported NPU counts are 1, 2, 4, and 8, and the UPI range is `0x0001` to `0x0fff`.
+FastAPI validates requests using the server-side `app/models.py`. The task layer further validates the choice between the two XML inputs, the mutual exclusivity of device IDs and counts, duplicate IDs, allowed counts, and whether devices are idle. Currently, the supported NPU counts are 1, 2, 4, 8, and 16, and the UPI range is `0x0001` to `0x0fff`.
 
 The response model determines the JSON structure of successful responses. Exception handlers convert Pydantic validation errors into 422, business `HTTPException`s into corresponding status codes, and other unhandled exceptions into 500. Currently, the exception response body is a JSON string and is not uniformly wrapped into a `{code, msg}` object. The response headers include `X-Request-ID` and `X-Process-Time`, which are used to correlate logs and to measure processing time.
 
@@ -202,8 +202,6 @@ After devices are selected, UBDM constructs `device_list` with their `device_id`
 These fields are combined into `BindNpuDeviceResult` for XML construction and exception compensation.
 
 ## 5. How Binding Results Are Converted into XML
-
-> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
 
 Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
 

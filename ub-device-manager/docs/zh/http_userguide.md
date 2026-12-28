@@ -86,14 +86,14 @@ POST /npu/bind
 
 | 参数 | JSON类型 | 是否必填 | 说明 |
 | --- | --- | --- | --- |
-| `upi` | string | 是 | 十六进制用户隔离标识，范围为 `"0x0001"` ～ `"0x0fff"`。 |
+| `upi` | string | 否 | 十六进制用户隔离标识，取值范围为 `0x0001` ～ `0x0fff`，默认为 `0x0001`。 |
 | `ids` | array[string] | 与 `count` 二选一 | 设备ID列表，不允许重复。 |
-| `count` | integer | 与 `ids` 二选一 | 自动选择的空闲NPU数量，支持1、2、4、8。 |
-| `need_nic` | boolean | 否 | 是否同时申请配套Hi1825网卡VFE（Virtual Function Entity，虚拟功能实体），默认false。为true时才允许传入 `mac_list`、`svlan`。 |
+| `count` | integer | 与 `ids` 二选一 | 自动选择的空闲NPU数量，支持1、2、4、8、16。 |
+| `need_nic` | boolean | 否 | 是否同时申请配套Hi1825网卡VFE，默认false。为true时才允许传入 `mac_list`、`svlan`。 |
 | `mac_list` | array[string] | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空数组，数量必须等于NPU数量，地址不能重复。 |
 | `svlan` | integer | 否 | 写入每张配套网卡VFE的 S-VLAN ID，范围 1 ～ 4094，默认1。开启 `need_nic` 时生效。 |
 
-指定 ID 时，数量也只能为 1、2、4 或 8 个。
+指定 ID 时，数量也只能为 1、2、4、8 或 16 个。
 
 - `svlan` 为可选，范围 1 ～ 4094（省略时默认 1）；越界值在接口参数校验阶段返回 422。
 - `mac_list` 为可选：省略时随机生成；显式传入空数组 `[]` 会在接口参数校验阶段返回 422，不会触发随机生成。
@@ -196,7 +196,12 @@ curl --noproxy '*' \
 
 ## 6. 创建虚拟机
 
-> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+**aarch64 NPU直通虚拟机必配项**
+
+在本文的部署环境中，无论通过 `xml_path` 指定文件，还是通过 `xml_text` 传入文本，都必须在基础XML中配置以下两项。ub-device-manager不会自动补充这些字段。
+
+- 在 `<devices>` 下指定 `<emulator>/usr/bin/qemu-system-aarch64</emulator>`。当宿主机上存在多个QEMU版本时，该路径可确保libvirt使用支持UB直通的配套QEMU。
+- 在 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`，与 `<devices>` 同级，关闭该虚拟机的libvirt安全标签限制。缺少此配置时，QEMU可能因无权访问 `/dev/ubmempfd` 而无法启动虚拟机。
 
 普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
 
@@ -208,15 +213,23 @@ POST /vm/create
 
 ### 请求参数
 
+> [!NOTE] 说明
+>
+> 建议优先使用 `xml_path` 指定宿主机上XML文件的绝对路径，例如 `/home/vm-base.xml`。相对路径以服务进程的工作目录为准。
+>
+> XML文件可存放在任意目录，但 `ub-device-manager` 服务账户需对各级目录有执行权限，对文件有读取权限。**请勿指定 `/root` 下的文件，服务账户通常无权访问该目录。**
+>
+> 也可使用 `xml_text` 直接提交XML内容，两种方式二选一。
+
 参数说明：
 
 | 参数 | JSON类型 | 是否必填 | 说明 |
 | --- | --- | --- | --- |
 | `xml_path` | string | 与 `xml_text` 二选一 | 服务端可读取的基础XML文件路径。 |
 | `xml_text` | string | 与 `xml_path` 二选一 | 基础XML文本。 |
-| `upi` | string | 是 | 用户隔离标识，范围为 `"0x0001"` ～ `"0x0fff"`。 |
+| `upi` | string | 否 | 十六进制用户隔离标识，取值范围为 `0x0001` ～ `0x0fff`，默认为 `0x0001`。 |
 | `npu_ids` | array[string] | 否 | 指定设备ID列表。 |
-| `npu_count` | integer | 否 | 自动选择的NPU数量，支持1、2、4、8。 |
+| `npu_count` | integer | 否 | 自动选择的NPU数量，支持1、2、4、8、16。 |
 | `need_nic` | boolean | 否 | 是否同时申请配套智能网卡VFE，默认false。 |
 | `mac_list` | array[string] | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应：第1个地址写给第1张NPU的VFE，第2个写给第2张，依此类推。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空数组，数量必须等于NPU数量，地址不能重复。 |
 | `svlan` | integer | 否 | 写入每张配套网卡VFE的 S-VLAN ID，范围 1 ～ 4094，默认1。开启 `need_nic` 时生效。 |
@@ -226,7 +239,7 @@ POST /vm/create
 
 - XML文本和路径必须二选一。
 - 请求NPU时，`npu_ids` 与 `npu_count` 二选一。
-- 指定ID时，不允许重复，数量只能为1、2、4或8个。
+- 指定ID时，不允许重复，数量只能为1、2、4、8或16个。
 - 创建普通虚拟机时，省略 `npu_ids` 和 `npu_count`，不要传入0。
 - 基础XML不应包含已有的UB controller、UB hostdev或 `ubmem_vmmu` 参数。
 - `affinity_policy` 仅支持与 `npu_count` 配合使用，要求全部内存使用大页，并显式采用 `static`、`strict` 宿主内存绑定，支持多个NUMA和跨Socket。
@@ -306,7 +319,7 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 
 示例：
 
-一部分内存允许使用宿主NUMA `0,1`，另一部分允许使用 `1,2`。合并去重后，`N={0,1,2}`。
+一部分内存允许使用宿主NUMA `0,1`，另一部分允许使用 `1,2`。合并去重后， `N={0,1,2}`。
 > [!NOTE] 说明
 > 
 > `hugepages/page` 的 `nodeset` 填写虚拟机内部的NUMA编号。

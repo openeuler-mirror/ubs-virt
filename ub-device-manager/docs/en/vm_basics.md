@@ -39,7 +39,7 @@ Install QEMU, libvirt, virsh, and UEFI firmware for the host architecture. The c
     virsh domcapabilities --virttype kvm
     ```
 
-4. Check that the `firmware` options under `<os>` include `efi`. Set `<emulator>` to the installed QEMU path.
+4. Check that the `firmware` options under `<os>` include `efi`. For a regular VM, set `<emulator>` to the installed QEMU path.
 
 ### 1.2 Preparing the System Image
 
@@ -87,9 +87,9 @@ This document uses the libvirt `default` NAT network: the VM communicates with t
 
 1. Check the network:
 
-    ```bash
-    virsh net-list --all
-    ```
+  ```bash
+  virsh net-list --all
+  ```
 
    - If the `default` network exists but is not started, run the following commands:
 
@@ -100,18 +100,18 @@ This document uses the libvirt `default` NAT network: the VM communicates with t
 
    - If it does not exist, you can create a `/home/default-network.xml` file:
 
-     ```xml
-     <network>
-       <name>default</name>
-       <forward mode='nat'/>
-       <bridge name='virbr0' stp='on' delay='0'/>
-       <ip address='192.168.44.1' netmask='255.255.255.0'>
-         <dhcp>
-           <range start='192.168.44.100' end='192.168.44.200'/>
-         </dhcp>
-       </ip>
-     </network>
-     ```
+    ```xml
+    <network>
+      <name>default</name>
+      <forward mode='nat'/>
+      <bridge name='virbr0' stp='on' delay='0'/>
+      <ip address='192.168.44.1' netmask='255.255.255.0'>
+        <dhcp>
+          <range start='192.168.44.100' end='192.168.44.200'/>
+        </dhcp>
+      </ip>
+    </network>
+    ```
 
 2. Confirm that `192.168.44.0/24` does not conflict with existing networks and that no other network uses `virbr0`, and then run the following commands:
 
@@ -140,8 +140,6 @@ First create a VM with 16 vCPUs and 16 GiB of regular memory. After confirming t
 
 ### 2.2 XML Example
 
-> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
-
 The regular VM example uses aarch64 (ARM64). Run `uname -m` on the host. If it returns `x86_64`, adapt the XML using the right column.
 
 | Setting | aarch64 (ARM64) | x86_64 (64-bit x86) |
@@ -152,14 +150,13 @@ The regular VM example uses aarch64 (ARM64). Run `uname -m` on the host. If it r
 | `<emulator>` example path | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
 | UEFI firmware | ARM64 UEFI | OVMF |
 
-Keep `<os firmware='efi'>` and `<console>` on both architectures. Install matching UEFI firmware and use a UEFI-bootable disk image for the host architecture. Set `<emulator>` and the disk's `<source file='…'/>` to the actual paths on the host. The x86_64 settings cover regular VMs only. The NPU passthrough examples use aarch64.
+Keep `<os firmware='efi'>` and `<console>` on both architectures. Install matching UEFI firmware and use a UEFI-bootable disk image for the host architecture. Set `<source file='…'/>` under `<disk>` to the actual disk image path on the host. The x86_64 settings apply only to regular VMs.
 
 Create `/home/vm-base.xml` on the host:
 
 ```xml
 <domain type='kvm'>
   <name>vm-base</name>
-  <seclabel type="none"></seclabel>
 
   <!-- 16 GiB memory -->
   <memory unit='GiB'>16</memory>
@@ -211,6 +208,10 @@ Create `/home/vm-base.xml` on the host:
 </domain>
 ```
 
+> [!NOTE]
+>
+> Regular VMs can use the default libvirt security labels. **For aarch64 NPU passthrough in this deployment**, set `<emulator>` under `<devices>` to `/usr/bin/qemu-system-aarch64` and add `<seclabel type="none"></seclabel>` directly under `<domain>`.
+
 The main configuration items are described as follows:
 
 | Configuration | Description |
@@ -261,9 +262,9 @@ After the DHCP client is enabled in the image, the VM can usually obtain an addr
 
 View the DHCP leases on the host:
 
-```bash
-virsh net-dhcp-leases default
-```
+    ```bash
+    virsh net-dhcp-leases default
+    ```
 
 You can also view the address in the VM:
 

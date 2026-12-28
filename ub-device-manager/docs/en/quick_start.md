@@ -114,6 +114,8 @@ cd ubs-virt/ub-device-manager
 
 ### 3.2 Installing and Configuring libvirt and QEMU
 
+If you have already built and installed QEMU and libvirt from source following the deployment guide, skip the installation command in step 1. Install `python3-libvirt` and `edk2-aarch64` if needed, then continue with the configuration. Ensure that `/usr/bin/qemu-system-aarch64` points to the QEMU build that supports UB passthrough.
+
 1. Install the virtualization components and UEFI firmware:
 
     ```bash
@@ -252,7 +254,7 @@ cd ubs-virt/ub-device-manager
 > Before creating an NPU passthrough VM, ensure that the Type 131 information in the host SMBIOS table meets the requirements.
 Run the following dmidecode command to read the record with type number 131 in the SMBIOS table.
 
-```bash
+```text
 dmidecode -t 131
 ```
 
@@ -324,7 +326,7 @@ The initial login account, password, or SSH key configuration method of the imag
 
 2. This example uses the `default` network. The following example output indicates that the network is started and configured to start automatically:
 
-    ```output
+    ```text
     Name      State    Autostart   Persistent
     --------------------------------------------
     default   active   yes         yes
@@ -334,7 +336,18 @@ The initial login account, password, or SSH key configuration method of the imag
 
 ### 4.3 Preparing the Base XML
 
-> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+> [!NOTE]
+>
+> We recommend using `--xml_path` with an absolute path on the host, for example `/home/vm-npu.xml`. Relative paths are resolved from the service process's working directory.
+>
+> The file can be in any directory where the `ub-device-manager` service account has execute permission on each parent directory and read permission on the file. **Avoid paths under `/root` because the service account typically cannot access that directory.**
+>
+> Alternatively, pass the XML content via `--xml_text`. Specify only one of the two options.
+
+**Required settings for aarch64 NPU passthrough VMs**
+
+- Set `<emulator>/usr/bin/qemu-system-aarch64</emulator>` under `<devices>`. This path selects the QEMU build that supports UB passthrough even when the host has multiple QEMU versions.
+- Add `<seclabel type="none"></seclabel>` directly under `<domain>`, alongside `<devices>`, to disable libvirt security label confinement for this VM. Without this setting, QEMU may be denied access to `/dev/ubmempfd` and fail to start the VM.
 
 The base XML configuration of this example is as follows:
 
@@ -351,19 +364,21 @@ Create and edit the VM XML file:
 
 ```bash
 vi /home/vm-npu.xml
+chown root:ub-device-manager /home/vm-npu.xml
+chmod 0640 /home/vm-npu.xml
 ```
 
-The regular VM example uses aarch64 (ARM64). Run `uname -m` on the host. If it returns `x86_64`, adapt the XML using the right column.
+The example uses aarch64 (ARM64) base XML. Run `uname -m` to check the host architecture. For a regular VM without NPU passthrough, you can adjust `<emulator>` to match the installed QEMU path.
 
 | Setting | aarch64 (ARM64) | x86_64 (64-bit x86) |
 | --- | --- | --- |
 | `<type>` under `<os>` | `<type arch='aarch64' machine='virt'>hvm</type>` | `<type arch='x86_64' machine='q35'>hvm</type>` |
 | `<features>` | Keep `<acpi/>` and `<gic version='3'/>` | Keep `<acpi/>` and remove `<gic>` |
 | `<target>` under `<serial>` | `<target type='system-serial' port='0'/>` | `<target type='isa-serial' port='0'/>` |
-| `<emulator>` example path | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
+| `<emulator>` path | `/usr/bin/qemu-system-aarch64` | `/usr/bin/qemu-system-x86_64` |
 | UEFI firmware | ARM64 UEFI | OVMF |
 
-Keep `<os firmware='efi'>` and `<console>` on both architectures. Install matching UEFI firmware and use a UEFI-bootable disk image for the host architecture. Set `<emulator>` and the disk's `<source file='…'/>` to the actual paths on the host. The x86_64 settings cover regular VMs only. The NPU passthrough examples use aarch64.
+Keep `<os firmware='efi'>` and `<console>` on both architectures. Install matching UEFI firmware and use a UEFI-bootable disk image for the host architecture. Set `<source file='…'/>` under `<disk>` to the actual disk image path on the host. The x86_64 settings apply only to regular VMs.
 
 Adapt the following XML and save the file:
 
@@ -396,7 +411,7 @@ Adapt the following XML and save the file:
   <clock offset='utc'/>
 
   <devices>
-    <emulator>/usr/libexec/qemu-kvm</emulator>
+    <emulator>/usr/bin/qemu-system-aarch64</emulator>
 
     <disk type='file' device='disk'>
       <driver name='qemu' type='qcow2'/>
@@ -466,7 +481,7 @@ Choose one of the following two methods.
     ```
 
 > [!NOTE]
-> `--upi` is the user isolation identifier. It must be allocated based on the actual service requirements. Value range: `0x0001` to `0x0fff`.
+> `--upi` defaults to `0x0001`. For isolation, specify the assigned identifier from `0x0001` to `0x0fff`.
 
 If you also need to allocate the Hi1825 smart NIC Virtual Function Entity (VFE) paired with the NPU, add the following parameter to the creation command:
 

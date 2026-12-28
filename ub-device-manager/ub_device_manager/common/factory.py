@@ -17,9 +17,11 @@ from ub_device_manager.app.vm_app import app as vm_app
 from ub_device_manager.app.npu_app import app as npu_app
 from ub_device_manager.app.ssu_app import app as ssu_app
 from ub_device_manager.common.logger import REQUEST_ID_VAR
+from ub_device_manager.exceptions import UbDmHTTPException
 
 logger = logging.getLogger(__name__)
 
+_INTERNAL_ERROR_MESSAGE = "Internal server error"
 _TITLE = "Ub device manager"
 _VERSION = "1.0.0"
 _DESCRIPTION = ""
@@ -142,8 +144,11 @@ def create_app() -> FastAPI:
             f"Request failed: {request.method} {request.url.path}, "
             f"code: {exc.status_code}, detail: {exc.detail}")
 
+        detail = exc.detail
+        if exc.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
+            detail = type(exc).msg if isinstance(exc, UbDmHTTPException) else _INTERNAL_ERROR_MESSAGE
         return JSONResponse(
-            content=exc.detail,
+            content=detail,
             status_code=exc.status_code
         )
 
@@ -158,7 +163,7 @@ def create_app() -> FastAPI:
             REQUEST_ID_VAR.reset(token)
 
         return JSONResponse(
-            content=error_msg,
+            content=_INTERNAL_ERROR_MESSAGE,
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR
         )
 

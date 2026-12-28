@@ -96,7 +96,7 @@ Returns a list of `NpuDeviceInfo` objects:
 
 ```python
 bind_npu_device(
-    upi,
+    upi="0x0001",
     ids=None,
     count=None,
     need_nic=False,
@@ -108,14 +108,14 @@ bind_npu_device(
 
 | Parameter | Required | Description |
 | --- | --- | --- |
-| `upi` | Yes | Hexadecimal user isolation identifier in the range `"0x0001"`–`"0x0fff"`. |
+| `upi` | No | Hexadecimal user isolation identifier from `0x0001` to `0x0fff`. Defaults to `0x0001`. |
 | `ids` | Either this or `count` | List of device ID strings. Duplicates are not allowed. |
-| `count` | Either this or `ids` | Number of idle NPUs to select automatically. Supported values are 1, 2, 4, and 8. |
+| `count` | Either this or `ids` | Number of idle NPUs to select automatically. Supported values are 1, 2, 4, 8, and 16. |
 | `need_nic` | No | Whether to allocate the paired Hi1825 NIC VFE at the same time. The default is `False`. |
 | `client` | No | Client object. If omitted, the default client is used. |
 
 > [!NOTE]
-> When IDs are specified, the number of devices is also limited to 1, 2, 4, or 8.
+> When IDs are specified, the number of devices is also limited to 1, 2, 4, 8, or 16.
 
 #### Examples
 
@@ -196,15 +196,28 @@ The unbinding scope is determined by the bus instance, not by a single NPU ID. B
 
 ### 5.1 Creating a VM
 
-> **Required for regular VMs.** Add `<seclabel type="none"></seclabel>` as a direct child of `<domain>` in the base XML. Without this setting, QEMU may be denied access to the `ubmempfd` device node `/dev/ubmempfd`, preventing the VM from starting.
+**Required settings for aarch64 NPU passthrough VMs**
+
+In this deployment, the base XML must include both settings whether you supply a file via `xml_path` or XML text via `xml_text`. ub-device-manager does not add them automatically.
+
+- Set `<emulator>/usr/bin/qemu-system-aarch64</emulator>` under `<devices>`. This path selects the QEMU build that supports UB passthrough even when the host has multiple QEMU versions.
+- Add `<seclabel type="none"></seclabel>` directly under `<domain>`, alongside `<devices>`, to disable libvirt security label confinement for this VM. Without this setting, QEMU may be denied access to `/dev/ubmempfd` and fail to start the VM.
 
 Match the regular VM XML to the host. Use `virt` and `system-serial` on aarch64. On x86_64, use `q35` and `isa-serial` and omit `<gic>`. See section 2.2 of the [regular VM guide](./vm_basics.md) for firmware, image, and QEMU paths.
 
 #### API
 
+> [!NOTE]
+>
+> We recommend using `xml_path` with an absolute path on the host, for example `/home/vm-base.xml`. Relative paths are resolved from the service process's working directory.
+>
+> The file can be in any directory where the `ub-device-manager` service account has execute permission on each parent directory and read permission on the file. **Avoid paths under `/root` because the service account typically cannot access that directory.**
+>
+> Alternatively, pass the XML content via `xml_text`. Specify only one of the two options.
+
 ```python
 create_vm(
-    upi,
+    upi="0x0001",
     xml_text=None,
     xml_path=None,
     need_nic=False,
@@ -222,12 +235,12 @@ Parameter descriptions:
 
 | Parameter | Required | Description |
 | --- | --- | --- |
-| `upi` | Yes | User isolation identifier in the range `"0x0001"`–`"0x0fff"`. |
+| `upi` | No | Hexadecimal user isolation identifier from `0x0001` to `0x0fff`. Defaults to `0x0001`. |
 | `xml_text` | Either this or `xml_path` | Base XML text. |
 | `xml_path` | Either this or `xml_text` | Path to the base XML file that the server can read. |
 | `need_nic` | No | Whether to allocate the paired Hi1825 NIC VFE at the same time. |
 | `npu_ids` | No | List of NPU device ID strings. |
-| `npu_count` | No | Number of NPUs to select automatically. Supported values are 1, 2, 4, and 8. |
+| `npu_count` | No | Number of NPUs to select automatically. Supported values are 1, 2, 4, 8, and 16. |
 | `client` | No | Client object. |
 | `affinity_policy` | No | Affinity policy between memory and NPUs: `"required"`, `"socket"`, or `"preferred"`. The default is `None`, which retains the original device selection behavior. |
 
@@ -235,7 +248,7 @@ Parameter requirements:
 
 - You must specify either `xml_text` or `xml_path`.
 - When requesting NPUs, specify either `npu_ids` or `npu_count`.
-- When device IDs are specified, duplicates are not allowed, and the number must be 1, 2, 4, or 8.
+- When device IDs are specified, duplicates are not allowed, and the number must be 1, 2, 4, 8, or 16.
 - When creating a regular VM, omit `npu_ids` and `npu_count`.
 - `affinity_policy` is supported only when used together with `npu_count`. If it is passed together with `npu_ids` (including an empty list), or if `npu_count` is not specified, the server returns 400.
 - The input base XML must not already contain a UB controller, a UB hostdev, or a `ubmem_vmmu` parameter.

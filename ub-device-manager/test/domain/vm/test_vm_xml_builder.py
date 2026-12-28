@@ -10,10 +10,10 @@
 # See the Mulan PSL v2 for more details.
 ##########################################################################################################
 """Unit tests for :mod:`ub_device_manager.domain.vm.vm_xml_builder`."""
-from xml.etree import ElementTree as ET
 
 import pytest
-from defusedxml.ElementTree import ParseError
+from defusedxml.ElementTree import ParseError, fromstring
+from defusedxml.common import EntitiesForbidden
 
 from ub_device_manager.app.models import BindNpuDeviceResult, BoundUbDevice
 from ub_device_manager.domain.vm.vm_xml_builder import QEMU_NS, VmXmlBuilder
@@ -37,7 +37,7 @@ def make_bind_result(guids=("guid-1",), bus_guid="0xcc08-a002-0-0-000000-0000003
 
 
 def parse(xml):
-    return ET.fromstring(xml)
+    return fromstring(xml)
 
 
 def find_all(root, tag):
@@ -45,6 +45,22 @@ def find_all(root, tag):
 
 
 class TestValidateInputXml:
+    async def test_rejects_entity_declarations(self):
+        xml = '<!DOCTYPE domain [<!ENTITY label "test">]><domain>&label;</domain>'
+        with pytest.raises(EntitiesForbidden):
+            VmXmlBuilder().validate_input_xml(xml)
+        with pytest.raises(EntitiesForbidden):
+            VmXmlBuilder().build(xml, make_bind_result())
+
+    async def test_preserves_qemu_prefix_and_escaped_arguments(self):
+        xml = (f'<domain xmlns:q="{QEMU_NS}"><q:commandline>'
+               '<q:arg value="a&amp;b"/></q:commandline></domain>')
+        output = VmXmlBuilder().build(xml, make_bind_result())
+        assert '<qemu:commandline>' in output
+        commands = parse(output).findall(f"{{{QEMU_NS}}}commandline")
+        assert len(commands) == 1
+        assert commands[0][0].get("value") == "a&b"
+
     async def test_accepts_plain_domain_xml(self):
         VmXmlBuilder().validate_input_xml(BASE_XML)
 

@@ -22,7 +22,10 @@ from ub_device_manager.app.models import BindNpuDeviceRequest, CreateVmRequest
 from ub_device_manager.common.async_task_framework import AsyncTask
 from ub_device_manager.common.config import CONFIG, parse_size
 from ub_device_manager.exceptions import (
-    H2NCheckFailed, InvalidCreateVmRequest, NicConfigurationFailed, VmXmlBuildFailed, VmXmlTooLarge,
+    H2NCheckFailed,
+    InvalidCreateVmRequest,
+    VmXmlBuildFailed,
+    VmXmlTooLarge,
     ensure_terminal_period,
 )
 from ub_device_manager.domain.npu.npu_client import (
@@ -149,7 +152,7 @@ class PrepareVmXmlTask(AsyncTask):
         """
         if mac_list is None:
             generated = generate_mac_list(expected_count)
-            logger.info("No mac_list provided, generated MAC addresses: %s", generated)
+            logger.info("No mac_list provided, generated %d MAC addresses.", len(generated))
             return generated
         if not mac_list:
             raise InvalidCreateVmRequest("mac_list must not be empty")
@@ -272,11 +275,8 @@ class BuildAndStartVmTask(AsyncTask):
                         f"mac_list must contain one MAC address per NIC VFE, "
                         f"expected {len(nic_pairs)}, got {len(mac_list)}"
                     )
-                try:
-                    configured_nics = await self.npu_client.configure_nics(
-                        nic_pairs, mac_list, svlan=self._nic_svlan())
-                except Exception as exc:
-                    raise NicConfigurationFailed(ensure_terminal_period(str(exc))) from exc
+                configured_nics = await self.npu_client.configure_nics(
+                    nic_pairs, mac_list, svlan=self._nic_svlan())
             final_xml = self.xml_builder.build(xml, bind_result, smbios_type131=smbios_type131, cvm=cvm)
             await self.vm_client.define_and_start(final_xml)
         except BaseException:

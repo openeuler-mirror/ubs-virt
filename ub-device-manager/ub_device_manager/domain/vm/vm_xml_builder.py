@@ -11,9 +11,8 @@
 ##########################################################################################################
 from __future__ import annotations
 from typing import Any
-from xml.etree import ElementTree as ET
 
-from defusedxml import ElementTree as DefusedET
+from defusedxml.ElementTree import fromstring, tostring
 
 from ub_device_manager.app.models import BindNpuDeviceResult
 from ub_device_manager.domain.vm.vm_smbios import SmbiosType131
@@ -33,9 +32,12 @@ CCA_MACHINE_OPTIONS = (
 )
 
 
+Element = type(fromstring("<domain/>"))
+
+
 class VmXmlBuilder:
     def validate_input_xml(self, xml: str, cvm: bool = False) -> None:
-        root = DefusedET.fromstring(xml)
+        root = fromstring(xml)
         self._validate_input_xml(root)
         if cvm:
             self._validate_cvm_input(root)
@@ -58,7 +60,7 @@ class VmXmlBuilder:
         if not bus_guid:
             raise ValueError("bus_guid is required to build UB VM XML")
 
-        root = self._ensure_qemu_namespace(DefusedET.fromstring(xml))
+        root = fromstring(xml)
 
         devices_node = self._get_or_create_devices(root)
         iommufd_id = self._ensure_iommufds(root)
@@ -74,10 +76,11 @@ class VmXmlBuilder:
         if smbios_type131 is not None:
             self._add_smbios_type131(root, smbios_type131)
 
-        ET.indent(root, space="  ")
-        return ET.tostring(root, encoding="unicode")
+        self._ensure_qemu_namespace(root)
+        self._indent_xml(root)
+        return tostring(root, encoding="unicode")
 
-    def _validate_cvm_input(self, root: ET.Element) -> None:
+    def _validate_cvm_input(self, root: Element) -> None:
         os_type = root.find("os/type")
         if os_type is None:
             raise ValueError("CVM XML requires os/type")
@@ -94,28 +97,28 @@ class VmXmlBuilder:
         if root.find(f"{{{QEMU_NS}}}commandline") is not None:
             raise ValueError("CVM input XML already contains qemu:commandline")
 
-    def _add_cca_configuration(self, root: ET.Element) -> None:
-        ET.SubElement(root, "launchSecurity", {"type": "cca", "hisi-cca-enable": "yes"})
+    def _add_cca_configuration(self, root: Element) -> None:
+        self._add_child(root, "launchSecurity", **{"type": "cca", "hisi-cca-enable": "yes"})
         self._append_qemu_args(root, "-machine", f"{CCA_MACHINE_TYPE},{CCA_MACHINE_OPTIONS}")
 
-    def _add_smbios_type131(self, root: ET.Element, info: SmbiosType131) -> None:
+    def _add_smbios_type131(self, root: Element, info: SmbiosType131) -> None:
         os_node = self._find_direct_child(root, "os")
         if os_node is None:
             raise ValueError("VM XML does not contain os element for SMBIOS configuration")
         smbios = self._find_direct_child(os_node, "smbios")
         if smbios is None:
-            smbios = ET.SubElement(os_node, "smbios")
+            smbios = self._add_child(os_node, "smbios")
         smbios.set("mode", "sysinfo")
 
         sysinfo = next((node for node in self._find_direct_children(root, "sysinfo")
                         if node.get("type") == "smbios"), None)
         if sysinfo is None:
-            sysinfo = ET.Element("sysinfo", type="smbios")
+            sysinfo = root.makeelement("sysinfo", {"type": "smbios"})
             root.insert(list(root).index(os_node), sysinfo)
         for old in self._find_direct_children(sysinfo, "type131"):
             sysinfo.remove(old)
-        type131 = ET.SubElement(sysinfo, "type131")
-        ET.SubElement(type131, "entry", **{
+        type131 = self._add_child(sysinfo, "type131")
+        self._add_child(type131, "entry", **{
             "flag": str(info.flag),
             "pod_id": str(info.pod_id),
             "slot_id": str(info.slot_id),
@@ -125,7 +128,7 @@ class VmXmlBuilder:
             "type_name": info.type_name,
         })
 
-    def _validate_input_xml(self, root: ET.Element) -> None:
+    def _validate_input_xml(self, root: Element) -> None:
         if self._local_name(root.tag) != "domain":
             raise ValueError("VM XML root must be domain")
         if self._has_element(root, "controller", "type", "ub"):
@@ -139,17 +142,24 @@ class VmXmlBuilder:
             if value and value != DEFAULT_IOMMUFD_ID:
                 raise ValueError(f"unsupported iommufds value: {value}, expected {DEFAULT_IOMMUFD_ID}")
 
-    def _ensure_qemu_namespace(self, root: ET.Element) -> ET.Element:
-        ET.register_namespace("qemu", QEMU_NS)
-        return root
+    @staticmethod
+    def _ensure_qemu_namespace(root: Element) -> None:
+        root.set("xmlns:qemu", QEMU_NS)
+        namespace = f"{{{QEMU_NS}}}"
+        for node in root.iter():
+            if node.tag.startswith(namespace):
+                node.tag = "qemu:" + node.tag[len(namespace):]
+            for key in list(node.attrib):
+                if key.startswith(namespace):
+                    node.set("qemu:" + key[len(namespace):], node.attrib.pop(key))
 
-    def _get_or_create_devices(self, root: ET.Element) -> ET.Element:
+    def _get_or_create_devices(self, root: Element) -> Element:
         devices_node = self._find_direct_child(root, "devices")
         if devices_node is None:
-            devices_node = ET.SubElement(root, "devices")
+            devices_node = self._add_child(root, "devices")
         return devices_node
 
-    def _ensure_iommufds(self, root: ET.Element) -> str:
+    def _ensure_iommufds(self, root: Element) -> str:
         iommufds = self._find_direct_child(root, "iommufds")
         if iommufds is not None:
             value = (iommufds.text or "").strip()
@@ -160,7 +170,7 @@ class VmXmlBuilder:
                 raise ValueError(f"unsupported iommufds value: {value}, expected {DEFAULT_IOMMUFD_ID}")
             return value
 
-        iommufds = ET.Element("iommufds")
+        iommufds = root.makeelement("iommufds", {})
         iommufds.text = DEFAULT_IOMMUFD_ID
         devices_node = self._find_direct_child(root, "devices")
         insert_index = list(root).index(devices_node) if devices_node is not None else len(root)
@@ -169,18 +179,18 @@ class VmXmlBuilder:
 
     def _add_ub_controller(
         self,
-        devices_node: ET.Element,
+        devices_node: Element,
         bus_instance_guid: str,
         device_count: int,
     ) -> None:
-        controller = ET.SubElement(devices_node, "controller", type="ub", index="0")
-        ET.SubElement(controller, "model", name="ubc")
-        ET.SubElement(controller, "ports", num=str(device_count))
-        ET.SubElement(controller, "alias", name="ubc.0")
+        controller = self._add_child(devices_node, "controller", type="ub", index="0")
+        self._add_child(controller, "model", name="ubc")
+        self._add_child(controller, "ports", num=str(device_count))
+        self._add_child(controller, "alias", name="ubc.0")
 
-        source = ET.SubElement(controller, "source")
-        ET.SubElement(source, "businstance", guid=bus_instance_guid)
-        ET.SubElement(
+        source = self._add_child(controller, "source")
+        self._add_child(source, "businstance", guid=bus_instance_guid)
+        self._add_child(
             controller,
             "address",
             type="ub",
@@ -190,7 +200,7 @@ class VmXmlBuilder:
 
     def _add_ub_hostdev(
         self,
-        devices_node: ET.Element,
+        devices_node: Element,
         device: dict[str, Any],
         index: int,
         iommufd_id: str | None,
@@ -199,7 +209,7 @@ class VmXmlBuilder:
         if not device_guid:
             raise ValueError(f"UB device guid is required to build VM XML, device: {device}")
 
-        hostdev = ET.SubElement(
+        hostdev = self._add_child(
             devices_node,
             "hostdev",
             mode="subsystem",
@@ -208,37 +218,54 @@ class VmXmlBuilder:
         )
         if iommufd_id is not None:
             hostdev.set("iommufd", iommufd_id)
-        ET.SubElement(hostdev, "driver", name="vfio")
-        source = ET.SubElement(hostdev, "source")
-        ET.SubElement(source, "address", guid=device_guid)
-        ET.SubElement(
+        self._add_child(hostdev, "driver", name="vfio")
+        source = self._add_child(hostdev, "source")
+        self._add_child(source, "address", guid=device_guid)
+        self._add_child(
             hostdev,
             "address",
             type="ub",
             eid=hex(index + UB_HOSTDEV_EID_OFFSET),
             guid=device_guid,
         )
-        ET.SubElement(hostdev, "alias", name=f"ub-{index}")
-        ports = ET.SubElement(hostdev, "ports", num="1")
-        ET.SubElement(ports, "port", index="0", teid="0x1", tport=str(index))
+        self._add_child(hostdev, "alias", name=f"ub-{index}")
+        ports = self._add_child(hostdev, "ports", num="1")
+        self._add_child(ports, "port", index="0", teid="0x1", tport=str(index))
 
-    def _add_iommu(self, devices_node: ET.Element) -> None:
+    def _add_iommu(self, devices_node: Element) -> None:
         for iommu in self._find_direct_children(devices_node, "iommu"):
             if iommu.get("model") == "ummu":
                 return
-        ET.SubElement(devices_node, "iommu", model="ummu")
+        self._add_child(devices_node, "iommu", model="ummu")
 
-    def _append_qemu_args(self, root: ET.Element, option: str, value: str) -> None:
+    def _append_qemu_args(self, root: Element, option: str, value: str) -> None:
         qemu_commandline = root.find(f"{{{QEMU_NS}}}commandline")
         if qemu_commandline is None:
-            qemu_commandline = ET.Element(f"{{{QEMU_NS}}}commandline")
+            qemu_commandline = root.makeelement(f"{{{QEMU_NS}}}commandline", {})
             root.insert(0, qemu_commandline)
-        ET.SubElement(qemu_commandline, f"{{{QEMU_NS}}}arg", value=option)
-        ET.SubElement(qemu_commandline, f"{{{QEMU_NS}}}arg", value=value)
+        self._add_child(qemu_commandline, f"{{{QEMU_NS}}}arg", value=option)
+        self._add_child(qemu_commandline, f"{{{QEMU_NS}}}arg", value=value)
+
+    @staticmethod
+    def _add_child(parent: Element, tag: str, **attributes: str) -> Element:
+        child = parent.makeelement(tag, attributes)
+        parent.append(child)
+        return child
+
+    def _indent_xml(self, node: Element, prefix: str = "\n") -> None:
+        if not len(node):
+            return
+        child_prefix = prefix + "  "
+        if not (node.text or "").strip():
+            node.text = child_prefix
+        for index, child in enumerate(node):
+            self._indent_xml(child, child_prefix)
+            if not (child.tail or "").strip():
+                child.tail = prefix if index == len(node) - 1 else child_prefix
 
     def _has_element(
         self,
-        root: ET.Element,
+        root: Element,
         local_name: str,
         attr_name: str,
         attr_value: str,
@@ -254,13 +281,13 @@ class VmXmlBuilder:
                 return True
         return False
 
-    def _find_direct_child(self, root: ET.Element, local_name: str) -> ET.Element | None:
+    def _find_direct_child(self, root: Element, local_name: str) -> Element | None:
         for child in list(root):
             if self._local_name(child.tag) == local_name:
                 return child
         return None
 
-    def _find_direct_children(self, root: ET.Element, local_name: str) -> list[ET.Element]:
+    def _find_direct_children(self, root: Element, local_name: str) -> list[Element]:
         return [child for child in list(root) if self._local_name(child.tag) == local_name]
 
     def _local_name(self, tag: str) -> str:

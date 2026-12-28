@@ -15,7 +15,7 @@ ub_device_manager.ub_dm_sdk
 | 接口 | 作用 |
 | --- | --- |
 | `get_host_npu_device()` | 查询本机NPU设备信息及绑定状态。 |
-| `bind_npu_device()` | 申请NPU对应的UB VFE（Virtual Function Entity，虚拟功能实体），并绑定到bus instance。 |
+| `bind_npu_device()` | 申请NPU对应的UB VFE（Virt Function Entity，虚拟功能实体），并绑定到bus instance。 |
 | `unbind_npu_device()` | 解绑指定bus instance下的相关UB设备。 |
 | `create_vm()` | 根据基础XML和设备需求，定义并启动虚拟机。 |
 | `delete_vm()` | 删除虚拟机，并解绑其关联的UB设备。 |
@@ -96,7 +96,7 @@ for device in devices:
 
 ```python
 bind_npu_device(
-    upi,
+    upi="0x0001",
     ids=None,
     count=None,
     need_nic=False,
@@ -111,9 +111,9 @@ bind_npu_device(
 
 | 参数 | 是否必填 | 说明 |
 | --- | --- | --- |
-| `upi` | 是 | 十六进制用户隔离标识，范围为 `"0x0001"` ～ `"0x0fff"`。 |
+| `upi` | 否 | 十六进制用户隔离标识，取值范围为 `0x0001` ～ `0x0fff`，默认为 `0x0001`。 |
 | `ids` | 与 `count` 二选一 | 设备ID字符串列表，不允许重复。 |
-| `count` | 与 `ids` 二选一 | 自动选择的空闲NPU数量，支持1、2、4、8。 |
+| `count` | 与 `ids` 二选一 | 自动选择的空闲NPU数量，支持1、2、4、8、16。 |
 | `need_nic` | 否 | 是否同时申请配套Hi1825网卡VFE，默认 `False`。为 `True` 时才允许传入 `mac_list`、`svlan`。 |
 | `client` | 否 | 客户端对象；省略时使用默认客户端。 |
 | `mac_list` | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空列表，数量必须等于NPU数量，地址不能重复。 |
@@ -121,7 +121,7 @@ bind_npu_device(
 
 > [!NOTE] 说明
 > 
-> - 指定ID时，数量也只能为1、2、4或8 个。
+> - 指定ID时，数量也只能为1、2、4、8或16 个。
 > - `need_nic=True` 时，服务端绑定成功后立即为配套NIC_VFE写入MAC地址（来自 `mac_list`，未提供时随机生成）并设置 `svlan`；失败时清除已写入的配置并释放本次绑定的设备。
 
 #### 示例
@@ -204,15 +204,28 @@ unbind_npu_device(
 
 ### 5.1 创建虚拟机
 
-> **普通虚拟机必配**：请在基础XML的 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`。缺少该配置时，QEMU可能因权限不足而无法访问 `ubmempfd` 驱动的设备节点 `/dev/ubmempfd`，导致虚拟机启动失败。
+**aarch64 NPU直通虚拟机必配项**
+
+在本文的部署环境中，无论通过 `xml_path` 指定文件，还是通过 `xml_text` 传入文本，都必须在基础XML中配置以下两项。ub-device-manager不会自动补充这些字段。
+
+- 在 `<devices>` 下指定 `<emulator>/usr/bin/qemu-system-aarch64</emulator>`。当宿主机上存在多个QEMU版本时，该路径可确保libvirt使用支持UB直通的配套QEMU。
+- 在 `<domain>` 下直接添加 `<seclabel type="none"></seclabel>`，与 `<devices>` 同级，关闭该虚拟机的libvirt安全标签限制。缺少此配置时，QEMU可能因无权访问 `/dev/ubmempfd` 而无法启动虚拟机。
 
 普通虚拟机的基础XML应与宿主机架构匹配。aarch64 使用 `virt` 机型和 `system-serial` 串口，x86_64 使用 `q35` 机型和 `isa-serial` 串口，并删除 `<gic>`。固件、镜像及QEMU路径见[普通虚拟机创建指导](./vm_basics.md)第2.2节。
 
 #### 接口
 
+> [!NOTE] 说明
+>
+> 建议优先使用 `xml_path` 指定宿主机上XML文件的绝对路径，例如 `/home/vm-base.xml`。相对路径以服务进程的工作目录为准。
+>
+> XML文件可存放在任意目录，但 `ub-device-manager` 服务账户需对各级目录有执行权限，对文件有读取权限。**请勿指定 `/root` 下的文件，服务账户通常无权访问该目录。**
+>
+> 也可使用 `xml_text` 直接提交XML内容，两种方式二选一。
+
 ```python
 create_vm(
-    upi,
+    upi="0x0001",
     xml_text=None,
     xml_path=None,
     need_nic=False,
@@ -232,14 +245,14 @@ create_vm(
 
 | 参数 | 是否必填 | 说明 |
 | --- | --- | --- |
-| `upi` | 是 | 用户隔离标识，范围为 `"0x0001"` ～ `"0x0fff"`。 |
+| `upi` | 否 | 十六进制用户隔离标识，取值范围为 `0x0001` ～ `0x0fff`，默认为 `0x0001`。 |
 | `xml_text` | 与 `xml_path` 二选一 | 基础XML文本。 |
 | `xml_path` | 与 `xml_text` 二选一 | 服务端可读取的基础XML文件路径。 |
 | `need_nic` | 否 | 是否同时申请配套Hi1825网卡VFE。为 `True` 时才允许传入 `mac_list`、`svlan`。 |
 | `mac_list` | 否 | 为每张NPU的配套网卡VFE指定MAC地址，按NPU顺序对应。开启 `need_nic` 时可选：省略则服务端为每张VFE随机生成一个本地管理MAC；提供时不能为空列表，数量必须等于NPU数量，地址不能重复。 |
 | `svlan` | 否 | 写入每张配套网卡VFE的 S-VLAN ID，范围 1 ～ 4094，默认 `None`（服务端按 1 处理）。 |
 | `npu_ids` | 否 | NPU设备ID字符串列表。 |
-| `npu_count` | 否 | 自动选择的NPU数量，支持 1、2、4、8。 |
+| `npu_count` | 否 | 自动选择的NPU数量，支持 1、2、4、8、16。 |
 | `client` | 否 | 客户端对象。 |
 | `affinity_policy` | 否 | 内存与NPU的亲和策略：`"required"`、`"socket"`、`"preferred"`；默认 `None`，保持原有设备选择行为。 |
 
@@ -247,7 +260,7 @@ create_vm(
 
 - `xml_text` 与 `xml_path` 必须二选一。
 - 请求NPU时，`npu_ids` 与 `npu_count` 二选一。
-- 指定设备ID时，不允许重复，数量只能为1、2、4或8个。
+- 指定设备ID时，不允许重复，数量只能为1、2、4、8或16个。
 - 创建普通虚拟机时，省略 `npu_ids` 和 `npu_count`。
 - `need_nic=True` 时必须请求NPU。`mac_list` 为可选：省略时服务端为每张配套VFE随机生成MAC；提供时每个元素为 `xx:xx:xx:xx:xx:xx` 形式的单播MAC地址，数量等于NPU数量且不重复。显式传入空列表会在SDK请求模型处抛 `ValidationError`，不会触发随机生成。`need_nic=False` 时不能传入 `mac_list` 和 `svlan`。
 - `svlan` 为可选，范围 1 ～ 4094，省略时默认1；SDK请求模型按该范围校验，越界抛 `ValidationError`。
@@ -284,9 +297,9 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 > [!NOTE] 说明
 > 
 > - `preferred` 在亲和Socket属于集合 `S` 的候选中，不再按NPU的亲和NUMA是否属于集合 `N` 增加优先级。
-> - 自动选卡时，各优先级内按UBSE（UB Service Core Engine）设备ID字符串升序选择。
-> - 指定 `npu_ids` 时应省略 `affinity_policy`，按原有流程使用指定设备。
-> - 省略 `affinity_policy` 或传入 `None` 时，不执行新增的内存亲和XML检查和拓扑读取，自动选卡仍按库存顺序进行。
+> 自动选卡时，各优先级内按UBSE（UB Service Core Engine）设备ID字符串升序选择。
+> 指定 `npu_ids` 时应省略 `affinity_policy`，按原有流程使用指定设备。
+> 省略 `affinity_policy` 或传入 `None` 时，不执行新增的内存亲和XML检查和拓扑读取，自动选卡仍按库存顺序进行。
 
 **使用前提与约束**
 
@@ -309,11 +322,11 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 </numatune>
 ```
 
-**集合`N`的确定规则**
+**集合N的确定规则**
 
 上例允许虚拟机内存使用宿主NUMA 1、2，因此 `N={1,2}`。即使虚拟机内部没有配置NUMA划分，也可以这样绑定宿主NUMA。
 
-虚拟机内部也可以划分为多个NUMA节点，每个节点关联一部分虚拟机内存。虚拟机内部的NUMA编号和宿主NUMA编号要分开考虑。
+虚拟机内部也可以划分为多个NUMA节点，每个节点关联一部分虚拟机内存。虚拟机内部的NUMA编号和宿主NUMA编号要分开看。
 
 为这些节点分别配置内存绑定时，按以下规则确定 `N`：
 
@@ -335,7 +348,7 @@ XML配置允许虚拟机内存使用宿主NUMA 1、2，那么 `N={1,2}`；如果
 
 **错误码说明**
 
-- 400：亲和策略与 `npu_ids` 同时传入、缺少 `npu_count`，或XML的大页、内存绑定格式和模式不符合要求时返回400。
+- 400：亲和策略与 `npu_ids` 同传、缺少 `npu_count`，或XML的大页、内存绑定格式和模式不符合要求时返回400。
 - 422：参数类型、取值范围（如 `svlan` 越界）或策略枚举值不合法返回422。
 - 503：亲和拓扑读取失败返回503。
 - 545：符合策略的空闲NPU不足，或XML内存绑定引用了宿主不存在的NUMA时，当前返回545。此情况需要核对并修改XML中的宿主NUMA编号。

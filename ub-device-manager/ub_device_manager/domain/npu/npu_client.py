@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, constr
 
 from ub_device_manager.common.wrapper import try_catch_log
 from ub_device_manager.constants import MB_TO_B
+from ub_device_manager.exceptions import NicConfigurationFailed
 
 logger = logging.getLogger(__name__)
 
@@ -107,12 +108,12 @@ LOCAL_MAC_PREFIX = "02"
 def normalize_mac_address(mac: str) -> str:
     """Validate a unicast MAC address and return it in lower-case form."""
     if not isinstance(mac, str) or not SAFE_MAC_ADDRESS.fullmatch(mac):
-        raise ValueError(f"Invalid MAC address: {mac!r}.")
+        raise ValueError("Invalid MAC address.")
     octets = [int(part, 16) for part in mac.split(":")]
     if octets[0] & 0x01:
-        raise ValueError(f"MAC address must be unicast: {mac}.")
+        raise ValueError("MAC address must be unicast.")
     if not any(octets):
-        raise ValueError(f"MAC address must not be all zeros: {mac}.")
+        raise ValueError("MAC address must not be all zeros.")
     return mac.lower()
 
 
@@ -252,21 +253,21 @@ class NpuClient:
         )
         if option == "-m":
             logger.info(
-                "VF MAC configuration command succeeded: interface=%s, function_id=%s, mac=%s, "
-                "exit_code=%s, stdout=%r, stderr=%r.",
-                interface, function_id, value, result.returncode, result.stdout, result.stderr,
+                "VF MAC configuration command succeeded: interface=%s, function_id=%s, "
+                "exit_code=%s.",
+                interface, function_id, result.returncode,
             )
         elif option == "-s":
             logger.info(
-                "VF SVLAN configuration command succeeded: interface=%s, function_id=%s, vlan=%s, "
-                "exit_code=%s, stdout=%r, stderr=%r.",
-                interface, function_id, value, result.returncode, result.stdout, result.stderr,
+                "VF SVLAN configuration command succeeded: interface=%s, function_id=%s, "
+                "exit_code=%s.",
+                interface, function_id, result.returncode,
             )
         else:
             logger.info(
                 "VF MAC/SVLAN clear command succeeded: interface=%s, function_id=%s, "
-                "exit_code=%s, stdout=%r, stderr=%r.",
-                interface, function_id, result.returncode, result.stdout, result.stderr,
+                "exit_code=%s.",
+                interface, function_id, result.returncode,
             )
 
     @classmethod
@@ -281,7 +282,7 @@ class NpuClient:
         """
         macs = build_mac_list(mac_list, len(pairs))
         vlan = str(normalize_svlan(svlan))
-        logger.info("Configuring NIC VFEs: pfe pairs=%s, mac_list=%s, svlan=%s", pairs, macs, vlan)
+        logger.info("Configuring NIC VFEs: pfe pairs=%s, svlan=%s", pairs, vlan)
         configured = []
         pfe_guid = None
         function_id = None
@@ -299,16 +300,15 @@ class NpuClient:
                 step = "set SVLAN"
                 await asyncio.to_thread(cls._run_nic_command, interface, function_id, "-s", vlan)
             return configured
-        except BaseException as exc:
+        except Exception as exc:
             logger.error(
                 "NIC configuration failed before rollback: step=%s, pfe_guid=%s, interface=%s, "
-                "function_id=%s, error=%s, exit_code=%s, stdout=%r, stderr=%r.",
-                step, pfe_guid, interface, function_id, exc,
+                "function_id=%s, error_type=%s, exit_code=%s.",
+                step, pfe_guid, interface, function_id, type(exc).__name__,
                 getattr(exc, "returncode", None),
-                getattr(exc, "stdout", None), getattr(exc, "stderr", None),
             )
             await cls.clear_nic_configs(configured)
-            raise
+            raise NicConfigurationFailed() from exc
 
     @classmethod
     async def clear_nic_configs(cls, configured: list[tuple[str, str]]) -> None:
@@ -319,9 +319,8 @@ class NpuClient:
             except Exception as exc:
                 logger.error(
                     "Failed to clear VF MAC/SVLAN configuration: interface=%s, function_id=%s, "
-                    "error=%s, exit_code=%s, stdout=%r, stderr=%r.",
-                    interface, function_id, exc, getattr(exc, "returncode", None),
-                    getattr(exc, "stdout", None), getattr(exc, "stderr", None),
+                    "error_type=%s, exit_code=%s.",
+                    interface, function_id, type(exc).__name__, getattr(exc, "returncode", None),
                 )
 
     @try_catch_log
