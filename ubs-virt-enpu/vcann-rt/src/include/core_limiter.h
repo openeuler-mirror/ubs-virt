@@ -87,6 +87,8 @@ extern void set_event_wait_status(void *evt, rtStream_t stm);
 extern void set_event_record_status(void *evt, rtStream_t stm);
 extern void add_stream(rtStream_t stream);
 extern void remove_stream(void *unused, rtStream_t stm);
+extern aclError destroy_tracked_context(aclrtContext context, aclError (*destroy)(aclrtContext));
+extern aclError run_device_teardown(int32_t device_id, aclError (*teardown)(int32_t));
 extern aclError destroy_tracked_stream(rtStream_t stream, aclError (*destroy)(rtStream_t stream));
 extern void set_event_destroy_status(void *evt);
 

@@ -223,4 +223,10 @@ rt_entry_t rt_library_entry[] = {
     {.name = "rtNotifyWaitWithTimeOut"},
     {.name = "rtCntNotifyRecord"},
     {.name = "rtCntNotifyWaitWithTimeout"},
+    {.name = "aclrtDestroyStreamForce"},
+    {.name = "aclrtResetDevice"},
+    {.name = "aclrtResetDeviceForce"},
+    {.name = "rtDeviceReset"},
+    {.name = "aclFinalize"},
+    {.name = "aclrtDestroyContext"},
 };

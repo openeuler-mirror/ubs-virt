@@ -67,6 +67,16 @@ TEST_F(DeviceTest, rtSetDevice)
     EXPECT_EQ(rtSetDevice(devId), RT_ERROR_NONE);
 }
 
+TEST_F(DeviceTest, DeviceResetAndFinalizeForwardToRuntime)
+{
+    stub_load_rt_libraries();
+    EXPECT_EQ(aclrtDestroyContext(reinterpret_cast<aclrtContext>(0x4001)), ACL_RT_SUCCESS);
+    EXPECT_EQ(aclrtResetDevice(0), ACL_RT_SUCCESS);
+    EXPECT_EQ(aclrtResetDeviceForce(0), ACL_RT_SUCCESS);
+    EXPECT_EQ(rtDeviceReset(0), ACL_RT_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_RT_SUCCESS);
+}
+
 TEST_F(DeviceTest, rtSetDeviceEx)
 {
     constexpr int32_t normalDevId = 20;

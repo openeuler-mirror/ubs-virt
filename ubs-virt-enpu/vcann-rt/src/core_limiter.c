@@ -48,6 +48,9 @@ typedef struct stream_destroy_operation {
 
 static stream_destroy_operation_t *g_stream_destroys; /* Protected by g_sched_mutex. */
 
+/* 上下文销毁、设备重置和运行时清理可能嵌套调用，计数由 g_sched_mutex 保护。 */
+static unsigned int g_runtime_teardowns;
+
 static bool is_normal_priority_vnpu(int vnpu_id);
 bool is_vnpu_alive(int vnpu_id);
 void restore_streams(rtStream_t stream);
@@ -198,11 +201,13 @@ static stream_destroy_operation_t *find_stream_destroy_locked(rtStream_t stream)
 static void restore_streams_locked(rtStream_t stream)
 {
     if (stream == NULL) {
+        LOG_DEBUG("[DRAIN] Skip caching a null stream.");
         return;
     }
 
     for (int i = 0; i < g_cache_streams.num_streams; i++) {
         if (g_cache_streams.streams[i] == stream) {
+            LOG_DEBUG("[DRAIN] Stream already cached: stream=%p.", stream);
             return;
         }
     }
@@ -215,6 +220,7 @@ static void restore_streams_locked(rtStream_t stream)
 
     g_cache_streams.streams[g_cache_streams.num_streams++] = stream;
     if (hashmap_contains(stream_map, stream)) {
+        LOG_DEBUG("[DRAIN] Keep existing capture state: stream=%p.", stream);
         return;
     }
     int ret = hashmap_put(stream_map, (void *)stream, NULL, false);
@@ -462,6 +468,7 @@ uint64_t scheduler_drain_turn(uint8_t turn, bool *complete)
     uint64_t begin = ns_now();
     if (atomic_load(&g_vnpu_sched_context->owner) != g_vnpu_id ||
         atomic_load(&g_vnpu_sched_context->vnpu_schedule_turn[g_vnpu_id]) != turn) {
+        LOG_DEBUG("[DRAIN] Skip synchronization after owner or turn changed: vnpu=%u turn=%u.", g_vnpu_id, turn);
         return 0;
     }
     atomic_store(&g_sched_locking, true);
@@ -473,6 +480,12 @@ uint64_t scheduler_drain_turn(uint8_t turn, bool *complete)
     int rc = pthread_mutex_lock(&g_sched_mutex);
     if (rc != 0) {
         LOG_WARN("[DRAIN] Failed to lock stream cache, rc=%d.", rc);
+        return ns_now() - begin;
+    }
+    if (g_runtime_teardowns != 0) {
+        LOG_DEBUG("[DRAIN] Skip stream synchronization during runtime teardown: vnpu=%u turn=%u teardowns=%u.",
+                  g_vnpu_id, turn, g_runtime_teardowns);
+        pthread_mutex_unlock(&g_sched_mutex);
         return ns_now() - begin;
     }
     bool succeeded = true;
@@ -1289,9 +1302,80 @@ static void remove_stream_locked(void *unused, rtStream_t stm)
             break;
         }
     }
-    if (stream_map != NULL && stm != NULL) {
+    /* 调度线程可能已在同步时移除该流。 */
+    if (stream_map != NULL && stm != NULL && hashmap_contains(stream_map, stm)) {
         (void)hashmap_remove(stream_map, (void *)stm);
     }
+}
+
+static int begin_runtime_teardown(void)
+{
+    int rc = pthread_mutex_lock(&g_sched_mutex);
+    CHECK_COND_RETURN_(rc != 0, rc, "Failed to guard runtime teardown: rc=%d.", rc);
+    ++g_runtime_teardowns;
+    LOG_DEBUG("[DRAIN] Runtime teardown begin: teardowns=%u.", g_runtime_teardowns);
+    pthread_mutex_unlock(&g_sched_mutex);
+    return 0;
+}
+
+static void finish_runtime_teardown(void *arg)
+{
+    const aclError *ret = arg;
+    int rc = pthread_mutex_lock(&g_sched_mutex);
+    CHECK_COND_RETURN(rc != 0, "Failed to finish runtime teardown: rc=%d.", rc);
+    if (*ret == ACL_RT_SUCCESS) {
+        // 无法可靠判断流的归属，清空全部缓存，仍有效的流在下次提交时重新登记。
+        for (int i = 0; stream_map != NULL && i < g_cache_streams.num_streams; ++i) {
+            (void)hashmap_remove(stream_map, g_cache_streams.streams[i]);
+        }
+        g_cache_streams.num_streams = 0;
+    }
+    --g_runtime_teardowns;
+    LOG_DEBUG("[DRAIN] Runtime teardown end: teardowns=%u.", g_runtime_teardowns);
+    pthread_mutex_unlock(&g_sched_mutex);
+}
+
+aclError destroy_tracked_context(aclrtContext context, aclError (*destroy)(aclrtContext))
+{
+    if (destroy == NULL) {
+        LOG_DEBUG("[DRAIN] Context destroy callback is unavailable: context=%p.", context);
+        return ACL_ERROR_FAILURE;
+    }
+    if (context == NULL) {
+        LOG_DEBUG("[DRAIN] Forward null context to runtime without teardown tracking.");
+        return destroy(context);
+    }
+    if (begin_runtime_teardown() != 0) {
+        return ACL_ERROR_FAILURE;
+    }
+    aclError ret = ACL_ERROR_FAILURE;
+    pthread_cleanup_push(finish_runtime_teardown, &ret);
+    ret = destroy(context);
+    pthread_cleanup_pop(1);
+    return ret;
+}
+
+aclError run_device_teardown(int32_t device_id, aclError (*teardown)(int32_t))
+{
+    if (teardown == NULL) {
+        LOG_DEBUG("[DRAIN] Device teardown callback is unavailable: device=%d.", device_id);
+        return ACL_ERROR_FAILURE;
+    }
+    // 仅管理逻辑设备 0。等待已进入运行时的流同步操作完成。
+    if (device_id != 0) {
+        LOG_DEBUG("[DRAIN] Forward device teardown without tracking: device=%d.", device_id);
+        return teardown(device_id);
+    }
+    if (begin_runtime_teardown() != 0) {
+        return ACL_ERROR_FAILURE;
+    }
+
+    // 运行时可能回调流相关的钩子函数，或等待其工作线程结束。
+    aclError ret = ACL_ERROR_FAILURE;
+    pthread_cleanup_push(finish_runtime_teardown, &ret);
+    ret = teardown(device_id);
+    pthread_cleanup_pop(1);
+    return ret;
 }
 
 static void set_event_destroy_status_locked(void *evt)
@@ -1679,6 +1763,7 @@ static void finish_stream_destroy(void *arg)
 aclError destroy_tracked_stream(rtStream_t stream, aclError (*destroy)(rtStream_t stream))
 {
     if (stream == NULL) {
+        LOG_DEBUG("[DRAIN] Forward null stream to runtime without destroy tracking.");
         return destroy(stream);
     }
 
@@ -1690,6 +1775,7 @@ aclError destroy_tracked_stream(rtStream_t stream, aclError (*destroy)(rtStream_
         bool nested = pthread_equal(active->owner, self);
         pthread_mutex_unlock(&g_sched_mutex);
         /* One Runtime destroy entry point may forward to another on the same thread. */
+        LOG_DEBUG("[DRAIN] Stream destruction already in progress: stream=%p nested=%d.", stream, nested);
         return nested ? destroy(stream) : ACL_ERROR_FAILURE;
     }
 

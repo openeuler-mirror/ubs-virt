@@ -203,6 +203,11 @@ TEST_F(EventTest, aclrtDestroyStreamTest)
     EXPECT_EQ(ret, ACL_RT_SUCCESS);
 }
 
+TEST_F(EventTest, aclrtDestroyStreamForceTest)
+{
+    EXPECT_EQ(aclrtDestroyStreamForce(nullptr), ACL_RT_SUCCESS);
+}
+
 TEST_F(EventTest, rtsNotifyCreateTest)
 {
     rtNotify_t notify = nullptr;

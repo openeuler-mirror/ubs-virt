@@ -246,6 +246,12 @@ typedef enum
     RUNTIME_HOOK_ENUM(rtNotifyWaitWithTimeOut),
     RUNTIME_HOOK_ENUM(rtCntNotifyRecord),
     RUNTIME_HOOK_ENUM(rtCntNotifyWaitWithTimeout),
+    RUNTIME_HOOK_ENUM(aclrtDestroyStreamForce),
+    RUNTIME_HOOK_ENUM(aclrtResetDevice),
+    RUNTIME_HOOK_ENUM(aclrtResetDeviceForce),
+    RUNTIME_HOOK_ENUM(rtDeviceReset),
+    RUNTIME_HOOK_ENUM(aclFinalize),
+    RUNTIME_HOOK_ENUM(aclrtDestroyContext),
     RUNTIME_ENTRY_END,
 } rt_hook_enum_t;
 
