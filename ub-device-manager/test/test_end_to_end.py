@@ -251,7 +251,7 @@ class TestVmCreateFlow:
         # The hex prefix was stripped before calling ubse and the right device was allocated.
         assert mock_alloc.call_args.kwargs["upi"] == "1"
         assert mock_alloc.call_args.kwargs["device_list"] == [{"device_id": "0-1", "device_type": "NPU"}]
-        assert mock_alloc.call_args.kwargs["hot_reset"] is False
+        assert "hot_reset" not in mock_alloc.call_args.kwargs
         assert mock_query.call_args.kwargs["bus_instance_guid"] == "bus-1"
 
     @patch("ub_device_manager.domain.vm.vm_smbios.VmSmbios.get_type131")

@@ -317,8 +317,8 @@ class TestBindDevices:
             upi="0f",
             bus_guid="",
             device_list=[{"device_id": "1-1", "device_type": "NPU"}],
-            hot_reset=False,
         )
+        assert "hot_reset" not in mock_alloc.call_args.kwargs
 
     @patch("ubse.ubs_engine_npu.query_uba_tid_size", return_value=(11, 22, 33))
     @patch("ubse.ubs_engine_npu.alloc_devices", return_value=("bus-guid", None))
