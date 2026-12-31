@@ -170,7 +170,7 @@ srw-------  root root /var/run/vas/vas_uds.sock
 
 #### 环境变量
 
-未指定特殊环境变量，环境变量继承于root用户环境变量。详见[vas-daemon.service](../../vas-daemon.service)。
+未指定特殊环境变量，环境变量继承于root用户环境变量。详见[vas-daemon.service](../../../virt-awaresched/vas-daemon.service)。
 
 #### 依赖动态库
 

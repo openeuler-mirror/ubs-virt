@@ -170,7 +170,7 @@ add_ut(ubse_log)
 
 #### 开发UT代码
 
-在`test/vasd/api`目录下新建测试文件`test_api.h`和`test_api.cpp`，完成对具体的业务代码的测试，在`TestApi`测试套件中写了一个测试用例。详细测试代码，请参考[test/vasd/api/](../../test/vasd/api)。
+在`test/vasd/api`目录下新建测试文件`test_api.h`和`test_api.cpp`，完成对具体的业务代码的测试，在`TestApi`测试套件中写了一个测试用例。详细测试代码，请参考[test/vasd/api/](../../../virt-awaresched/test/vasd/api)。
 
 #### 运行模块的UT代码
 

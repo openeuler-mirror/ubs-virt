@@ -81,11 +81,11 @@ ubs-virt
 - ubs-virt-enpu：NPU 算力软切分服务（独立交付）。
 - ub-device-manager 通过 UBS Engine 分配和释放 UB 设备，在基础 XML 中补充直通配置，并通过 libvirt 管理虚拟机。`ubdmctl` 和 Python SDK 通过 Unix 域套接字访问服务提供的 HTTP API。
 
-virt-awaresched 详细设计见 [ARCHITECTURE.md](./virt-awaresched/docs/design/ARCHITECTURE.md)。
+virt-awaresched 详细设计见 [ARCHITECTURE.md](./docs/virt_awaresched/design/ARCHITECTURE.md)。
 
 ## 参与开发
 
-开发环境搭建、代码规范与 UT 编写规范见 [CONTRIBUTING.md](./virt-awaresched/docs/contributing/CONTRIBUTING.md)。
+开发环境搭建、代码规范与 UT 编写规范见 [CONTRIBUTING.md](./docs/virt_awaresched/contributing/CONTRIBUTING.md)。
 
 运行单元测试：
 

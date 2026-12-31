@@ -81,11 +81,11 @@ Components are deployed independently of each other:
 - ubs-virt-enpu: NPU compute partitioning service (delivered separately).
 - ub-device-manager uses UBS Engine to allocate and release UB devices, adds passthrough settings to the base XML, and manages VMs through libvirt. The `ubdmctl` CLI and Python SDK access the service's HTTP API over a Unix domain socket.
 
-See [ARCHITECTURE.md](./virt-awaresched/docs/design/ARCHITECTURE.md) for the detailed design of virt-awaresched.
+See [ARCHITECTURE.md](./docs/virt_awaresched/design/ARCHITECTURE.md)。 for the detailed design of virt-awaresched.
 
 ## Contributing
 
-Refer to [CONTRIBUTING.md](./virt-awaresched/docs/contributing/CONTRIBUTING.md) for environment setup, coding style and UT guidelines.
+Refer to [CONTRIBUTING.md](./docs/virt_awaresched/contributing/CONTRIBUTING.md) for environment setup, coding style and UT guidelines.
 
 Run unit tests:
 

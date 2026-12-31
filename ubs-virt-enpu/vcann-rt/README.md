@@ -84,16 +84,23 @@
 
 主机侧通过`npu-smi`工具开启容器共享模式，可支持多个容器挂载同一设备。若设备未开启容器共享模式，则只能挂载到单个容器。若配合MindCluster使用，要求整节点开启容器共享模式。
 
-```shell
-# Ascend 910B/910C 芯片、Atlas 300I Duo 加速卡产品：设置容器共享模式
-npu-smi set -t device-share -i ${id} -c ${chip_id} -d ${value}
+1. Ascend 910B/910C 芯片、Atlas 300I Duo 加速卡产品：设置容器共享模式。
 
-# Ascend 950PR/950DT 芯片、Atlas 350 加速卡产品、Atlas 850E Server 产品：设置容器共享模式
-npu-smi set -t device-share -i ${id} -d ${value}
+    ```shell
+    npu-smi set -t device-share -i ${id} -c ${chip_id} -d ${value}
+    ```
 
-# 查询设备容器共享模式
-npu-smi info -t device-share -i ${id}
-```
+2. Ascend 950PR/950DT 芯片、Atlas 350 加速卡产品、Atlas 850E Server 产品：设置容器共享模式。
+
+    ```shell
+    npu-smi set -t device-share -i ${id} -d ${value}
+    ```
+
+3. 查询设备容器共享模式。
+
+    ```shell
+    npu-smi info -t device-share -i ${id}
+    ```
 
 **表 7 参数说明**
 
@@ -103,13 +110,13 @@ npu-smi info -t device-share -i ${id}
 |chip_id|芯片id|通过`npu-smi info -m`命令查询获取的Chip ID即为芯片id。|
 |value|<ul>默认值：禁用<li>禁用(0)</li><li>使能(1)</li></ul>|容器共享模式使能状态。|
     
-  示例：
-  开启设备0所有芯片的容器共享模式，查询设备0容器共享模式。
+示例：
+开启设备0所有芯片的容器共享模式，查询设备0容器共享模式。
 
-  ```shell
-  npu-smi set -t device-share -i 0 -d 1
-  npu-smi info -t device-share -i 0
-  ```
+```shell
+npu-smi set -t device-share -i 0 -d 1
+npu-smi info -t device-share -i 0
+```
 
 主机侧可设置容器共享持久化使能状态。若持久化功能为开启状态，则重启系统后设备的容器共享模式使能状态与重启前保持一致。
 
@@ -137,7 +144,7 @@ npu-smi set -t multi-die-policy -d ${value}
 
 ### 虚拟化环境检测工具准备
 
-  用户需要保证业务容器`/usr/bin`目录内包含`systemd-detect-virt`命令行工具，该工具用于检测系统的运行环境是否为虚拟化环境和虚拟化方式。若容器内未安装systemd-detect-virt工具，软切分动态库在调用DCMI接口时会出现故障。
+用户需要保证业务容器`/usr/bin`目录内包含`systemd-detect-virt`命令行工具，该工具用于检测系统的运行环境是否为虚拟化环境和虚拟化方式。若容器内未安装systemd-detect-virt工具，软切分动态库在调用DCMI接口时会出现故障。
 
 ## 源码获取
 
@@ -161,9 +168,9 @@ cd ubs-virt/ubs-virt-enpu/vcann-rt
 
 ## 编译
 
-> **常规部署无需执行本节**：`vCANN-RT` 已与 `enpu-manager` 打入同一个 RPM 包，安装后 `libvruntime.so` 与 `enpu-monitor` 直接位于 `/opt/enpu/vcann-rt/` 下。仅开发调试、或使用 DEB / 纯源码部署场景才需要自行编译。
->
-> 版本要求：使用 RPM 部署时，容器内 `libvruntime.so` 和宿主机 `enpu-manager` 应取自同一个 RPM。使用 DEB 或源码部署时，两者应从同一源码版本构建，以保持共享内存结构一致。
+**常规部署无需执行本节**：`vCANN-RT` 已与 `enpu-manager` 打入同一个 RPM 包，安装后 `libvruntime.so` 与 `enpu-monitor` 直接位于 `/opt/enpu/vcann-rt/` 下。仅开发调试、或使用 DEB / 纯源码部署场景才需要自行编译。
+
+**版本要求**：使用 RPM 部署时，容器内 `libvruntime.so` 和宿主机 `enpu-manager` 应取自同一个 RPM。使用 DEB 或源码部署时，两者应从同一源码版本构建，以保持共享内存结构一致。
 
 ### 方式一：随 enpu-manager 一体化 RPM 交付（推荐）
 
@@ -193,30 +200,32 @@ bash make_build.sh
 
 下载预编译镜像，预编译镜像中已安装`vCANN-RT`编译所需依赖，基于预编译镜像编译`vCANN-RT`可节省环境准备时间。
 
-```shell
-docker pull swr.cn-north-4.myhuaweicloud.com/ubscore/ubs-virt:oe2403-v1
-```
+1. 拉取预编译镜像：
 
-启动编译容器
+    ```shell
+    docker pull swr.cn-north-4.myhuaweicloud.com/ubscore/ubs-virt:oe2403-v1
+    ```
 
-```shell
-docker run -it --name=enpu swr.cn-north-4.myhuaweicloud.com/ubscore/ubs-virt:oe2403-v1 /bin/bash 
-```
+2. 启动编译容器：
 
-在容器内下载源码
+    ```shell
+    docker run -it --name=enpu swr.cn-north-4.myhuaweicloud.com/ubscore/ubs-virt:oe2403-v1 /bin/bash 
+    ```
 
-```shell
-git clone https://gitcode.com/openeuler/ubs-virt.git
-cd ubs-virt/ubs-virt-enpu/vcann-rt
-```
+3. 在容器内下载源码并进入编译目录：
 
-执行统一构建命令
+    ```shell
+    git clone https://gitcode.com/openeuler/ubs-virt.git
+    cd ubs-virt/ubs-virt-enpu/vcann-rt
+    ```
 
-```shell
-bash make_build.sh
-```
+4. 执行统一构建命令：
 
-编译完成之后，会在`build`目录下面产生相应的编译产物。
+    ```shell
+    bash make_build.sh
+    ```
+
+5. 编译完成之后，会在`build`目录下面产生相应的编译产物。
 
 ## 部署
 
@@ -240,16 +249,16 @@ rpm -ql enpu-manager | grep vcann-rt
 
 ### 配置preload文件
 
-  <span id="step1"></span>
-  创建ld.so.preload文件，并将libvruntime.so的路径配置到ld.so.preload文件中，用于预加载软切分动态库。
+<span id="step1"></span>
+创建ld.so.preload文件，并将libvruntime.so的路径配置到ld.so.preload文件中，用于预加载软切分动态库。
 
-  ```shell
-  vi ld.so.preload
-  # 例如libvruntime.so 的路径为/opt/enpu/vcann-rt/lib
-  /opt/enpu/vcann-rt/lib/libvruntime.so
-  ```
+```shell
+vi ld.so.preload
+# 例如libvruntime.so 的路径为/opt/enpu/vcann-rt/lib
+/opt/enpu/vcann-rt/lib/libvruntime.so
+```
 
-  主机侧ld.so.preload文件的路径用户可自定义，文档后续内容中使用${preload_path}表示，容器内为固定路径`/etc/ld.so.preload`。不建议将ld.so.preload文件放置在主机的`/etc`目录，否则将在主机侧预加载软切分动态库，可能影响主机侧业务。
+主机侧ld.so.preload文件的路径用户可自定义，文档后续内容中使用${preload_path}表示，容器内为固定路径`/etc/ld.so.preload`。不建议将ld.so.preload文件放置在主机的`/etc`目录，否则将在主机侧预加载软切分动态库，可能影响主机侧业务。
 
 ### 启动业务容器
 
@@ -491,7 +500,7 @@ vCANN-RT支持两种方式启动业务容器：
 
 1. 删除910b相关配置：ring-controller.atlas: ascend-910b 及 accelerator-type: module-910b-8
 
-2. 节点资源配置参数名修改为huawei.com/npu，示例如下
+2. 节点资源配置参数名修改为huawei.com/npu，示例如下：
 
     ```yaml 
     resources:
@@ -503,7 +512,8 @@ vCANN-RT支持两种方式启动业务容器：
             huawei.com/npu: 20
     ```
   
-对于Atlas 300I Duo 加速卡产品，不支持k8s部署。
+> [!NOTE] 说明
+> 对于Atlas 300I Duo 加速卡产品，不支持k8s部署。
 
 **表 10 调度模式介绍**<a id="table10"></a>
 
@@ -553,61 +563,64 @@ kubectl exec -it ${pod_name} -n ${namespace} bash
     |:---|:---|:---|
     |physical-npu-id|物理NPU id|`physical-npu-id=0`表示使用第0张物理NPU。|
     |virtual-npu-id|vNPU id|需要从0开始配置，并且同一个物理NPU下的vNPU不允许重复。|
-    |aicore-quota|AI Core资源配额，单位为%|策略1（fixed-share）和2（elastic）下启用 AICore 配额限制，需配置1～100的整数；例如配额20%表示按时间片使用约20%的算力。策略3（best-effort）下关闭 AICore 配额限制，配置值不用于限制算力；高优先级必须使用策略3，且此字段必须为0。|
+    |aicore-quota|AI Core资源配额，单位为%|策略1（fixed-share）和2（elastic）下启用 AICore 配额限制，需配置1 ~ 100的整数；例如配额20%表示按时间片使用约20%的算力。策略3（best-effort）下关闭 AICore 配额限制，配置值不用于限制算力；高优先级必须使用策略3，且此字段必须为0。|
     |memory-quota|HBM资源配额，单位为MB|表示显存资源使用容量，需配置为整数。当前容器内所有进程使用的HBM总量不能超过HBM资源配额。|
     |shm-id|共享内存文件名称|该文件名称采用物理NPU对应的VDie ID，可以保证全局唯一。<br>通过`npu-smi info -t board -i ${id} -c ${chip_id}`命令查询VDie ID。<br>查询完成之后，可以通过`-`符号拼接成文件名称，例如：`shm-id=11111111-22222222-33333333-44444444-55555555` |
     |scheduling-policy|<ul>默认配置为2。<li>1: 固定配额模式（fixed-share）</li><li>2: 弹性模式（elastic）</li><li>3: 争抢模式（best-effort）</li></ul>|调度策略（具体介绍可参见[表10](#table10)，其中在争抢模式下，为充分利用算力资源，此时AI Core的使用将不受配额的限制，但 HBM 的使用仍受配额的限制）。|
     |vnpu_priority|<ul>默认0。<li>0：普通优先级</li><li>1：高优先级</li></ul>|仅接受整数0或1。高优先级不预留软件AI Core配额，但仍受HBM配置约束。|
 
-    高优先级容器可将上例中的 `aicore-quota`、`scheduling-policy` 和 `vnpu_priority` 改为 `0`、`3`、`1`。直接配置 `vnpu_priority=1` 时，`aicore-quota` 只能为 `0`，`scheduling-policy` 只能为 `3`；任一字段配置为其他值会导致 vCANN-RT 初始化失败，错误原因见容器内 `/var/log/enpu/vcann-rt/` 日志。两字段省略时分别使用 `0` 和 `3`，初始化日志会记录生效值。`npu_info.config` 原文件不会被改写。
+    配置说明：
 
-    同一物理NPU上的普通和高优先级容器需使用相同的 `shm-id`，并挂载同一宿主机 `/dev/shm`，以共享任务提交状态。两类容器均有近期任务需求时，高优先级获得较长的提交窗口，普通优先级仍有周期性提交机会；另一类空闲时无需等待其窗口。该机制只控制向设备提交新任务，不抢占已经提交的任务，也不保证实时抢占。
-
-    此外，需要设置配置文件具有合适的权限，建议为644。
+    * 高优先级容器可将上例中的 `aicore-quota`、`scheduling-policy` 和 `vnpu_priority` 改为 `0`、`3`、`1`。
+    * 直接配置 `vnpu_priority=1` 时，`aicore-quota` 只能为 `0`，`scheduling-policy` 只能为 `3`；任一字段配置为其他值会导致 vCANN-RT 初始化失败，错误原因见容器内 `/var/log/enpu/vcann-rt/` 日志。
+    * 两字段省略时分别使用 `0` 和 `3`，初始化日志会记录生效值。`npu_info.config` 原文件不会被改写。
+    * 同一物理NPU上的普通和高优先级容器需使用相同的 `shm-id`，并挂载同一宿主机 `/dev/shm`，以共享任务提交状态。两类容器均有近期任务需求时，高优先级获得较长的提交窗口，普通优先级仍有周期性提交机会；另一类空闲时无需等待其窗口。
+    * 该机制只控制向设备提交新任务，不抢占已经提交的任务，也不保证实时抢占。
+    * 此外，需要设置配置文件具有合适的权限，建议为644。
 
 2. 启动业务容器。
 
    用户在启动容器时，需要将软切分相关动态库、文件和设备挂载到容器（具体可参见[表12](#table12)），容器启动命令可参考(假如使用第0张NPU卡)：
-    > 
-    > 请根据实际产品选择以下容器创建命令。
-    >
-    > **950产品 容器创建命令参考如下：**
-    >
-    > ```bash
-    > docker run -it --name=${container_name} \
-    >   --device=/dev/davinci0:/dev/davinci0 \
-    >   --device=/dev/davinci_manager \
-    >   --device=/dev/ummu \
-    >   --device=/dev/uburma \
-    >   --device=/dev/hisi_hdc:/dev/hisi_hdc \
-    >   -v /usr/local/sbin:/usr/local/sbin \
-    >   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
-    >   -v /dev/shm:/dev/shm \
-    >   -v /opt/enpu/vcann-rt/lib/libvruntime.so:/opt/enpu/vcann-rt/lib/libvruntime.so \
-    >   -v /opt/enpu/vcann-rt/tools/enpu-monitor:/opt/enpu/vcann-rt/tools/enpu-monitor \
-    >   -v /xxx/npu_info.config:/etc/enpu/vcann-rt/npu_info.config \
-    >   -v ${preload_path}/ld.so.preload:/etc/ld.so.preload \
-    >   ${image_name} /bin/bash
-    > ```
-    >
-    > **其他产品 容器创建命令参考如下：**
-    >
-    > ```bash
-    > docker run -it --name=${container_name} \
-    >   --device=/dev/davinci0:/dev/davinci0 \
-    >   --device=/dev/davinci_manager \
-    >   --device=/dev/hisi_hdc:/dev/hisi_hdc \
-    >   -v /usr/local/sbin:/usr/local/sbin \
-    >   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
-    >   -v /dev/shm:/dev/shm \
-    >   -v /opt/enpu/vcann-rt/lib/libvruntime.so:/opt/enpu/vcann-rt/lib/libvruntime.so \
-    >   -v /opt/enpu/vcann-rt/tools/enpu-monitor:/opt/enpu/vcann-rt/tools/enpu-monitor \
-    >   -v /xxx/npu_info.config:/etc/enpu/vcann-rt/npu_info.config \
-    >   -v ${preload_path}/ld.so.preload:/etc/ld.so.preload \
-    >   ${image_name} /bin/bash
-    > ```
+ 
+    请根据实际产品选择以下容器创建命令。
 
-    如果遇到容器启动报错`libboundscheck.so: cannot open shared object file: No such file or directory`，解决办法：参考[FAQ 3](#faq3)；若报错为`GLIBC_xxx not found`，解决办法：参考[FAQ 2](#faq2)。
+    - **950产品 容器创建命令参考如下：**
+
+        ```bash
+        docker run -it --name=${container_name} \
+          --device=/dev/davinci0:/dev/davinci0 \
+          --device=/dev/davinci_manager \
+          --device=/dev/ummu \
+          --device=/dev/uburma \
+          --device=/dev/hisi_hdc:/dev/hisi_hdc \
+          -v /usr/local/sbin:/usr/local/sbin \
+          -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
+          -v /dev/shm:/dev/shm \
+          -v /opt/enpu/vcann-rt/lib/libvruntime.so:/opt/enpu/vcann-rt/lib/libvruntime.so \
+          -v /opt/enpu/vcann-rt/tools/enpu-monitor:/opt/enpu/vcann-rt/tools/enpu-monitor \
+          -v /xxx/npu_info.config:/etc/enpu/vcann-rt/npu_info.config \
+          -v ${preload_path}/ld.so.preload:/etc/ld.so.preload \
+          ${image_name} /bin/bash
+        ```
+       
+    - **其他产品 容器创建命令参考如下：**
+       
+        ```bash
+        docker run -it --name=${container_name} \
+          --device=/dev/davinci0:/dev/davinci0 \
+          --device=/dev/davinci_manager \
+          --device=/dev/hisi_hdc:/dev/hisi_hdc \
+          -v /usr/local/sbin:/usr/local/sbin \
+          -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
+          -v /dev/shm:/dev/shm \
+          -v /opt/enpu/vcann-rt/lib/libvruntime.so:/opt/enpu/vcann-rt/lib/libvruntime.so \
+          -v /opt/enpu/vcann-rt/tools/enpu-monitor:/opt/enpu/vcann-rt/tools/enpu-monitor \
+          -v /xxx/npu_info.config:/etc/enpu/vcann-rt/npu_info.config \
+          -v ${preload_path}/ld.so.preload:/etc/ld.so.preload \
+          ${image_name} /bin/bash
+        ```
+
+       如果遇到容器启动报错`libboundscheck.so: cannot open shared object file: No such file or directory`，解决办法：参考[FAQ 3](#faq3)；若报错为`GLIBC_xxx not found`，解决办法：参考[FAQ 2](#faq2)。
 
     **表 12 参数说明**<a id="table12"></a>
 
@@ -638,7 +651,7 @@ kubectl exec -it ${pod_name} -n ${namespace} bash
     cat /etc/enpu/vcann-rt/npu_info.config
     ```
 
-  - 在容器内可通过监测工具查询vNPU资源配额和内存使用情况等信息。
+  - 在容器内可通过监测工具查询vNPU资源配额和内存使用情况等信息:
 
     ```bash
     /opt/enpu/vcann-rt/tools/enpu-monitor
@@ -677,7 +690,7 @@ printenv ASCEND_HOME_PATH
 - **访问特征**：模型以交替、间歇访问为主，空闲模型的显存可以换出，供其他模型使用。
 - **时延要求**：模型单次使用时间较长，业务能够接受换入、换出时 CPU 与 NPU 之间的数据传输时延。
 
-显存交换面向冷模型共享场景。**当多个大模型持续并发推理，且同时活跃的显存需求超过同一 DIE 的 HBM 容量时，不支持依靠反复换入换出维持运行。**此类场景可能出现频繁交换、时延波动或业务异常。换出候选依据最近任务提交时间等信息选取，无法保证正在运行的模型不被换出。
+显存交换面向冷模型共享场景。**当多个大模型持续并发推理，且同时活跃的显存需求超过同一 DIE 的 HBM 容量时，不支持依靠反复换入换出维持运行。** 此类场景可能出现频繁交换、时延波动或业务异常。换出候选依据最近任务提交时间等信息选取，无法保证正在运行的模型不被换出。
 
 ### 启用条件
 
@@ -755,7 +768,7 @@ export ENPU_LOG_LEVEL=4
     cd libboundscheck; make; cp lib/libboundscheck.so /usr/lib64/
     ```
     
-   再修改容器创建命令，新增挂载目录"-v /usr/lib64/libboundscheck.so:/usr/lib64/libboundscheck.so"，重新创建容器即可。
+    再修改容器创建命令，新增挂载目录"-v /usr/lib64/libboundscheck.so:/usr/lib64/libboundscheck.so"，重新创建容器即可。
 
 4. 容器内模型业务运行时报错`[SqCqManage] Alloc sq cq fail......`：
     

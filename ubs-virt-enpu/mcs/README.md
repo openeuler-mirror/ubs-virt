@@ -170,9 +170,9 @@ docker run -it --name=${container_name} \
 
     在容器内可查询配置文件获取vNPU资源配额等信息：
 
-        ```bash
-        cat /etc/enpu/mcs/mcs_config.config
-        ```
+    ```bash
+    cat /etc/enpu/mcs/mcs_config.config
+    ```
 
 ## 环境变量汇总
 
@@ -190,7 +190,7 @@ docker run -it --name=${container_name} \
 - 同一物理NPU上所有vNPU必须配置相同的`shm-id`，且`virtual-npu-id`互不相同（范围[0, 100)），否则优先级调度行为异常。
 - `aicore-quota`必须配置为1~100的整数；`vnpu_priority`只能为0或1。配置缺失或非法时MCS初始化失败、`rtSetDevice`返回错误，不会退化为无限制直通。
 - MCS全局初始化由`pthread_once`保证每个进程只执行一次；首次初始化失败后不会重试，需要修复配置或运行环境并重启进程。
-- MCS不修改kernel启动参数，算力配额通过"上报受限核数"实现，需要上层框架按`rtGetAiCoreCount`/`rtGetDeviceInfo`的返回值进行host侧tiling和并发控制才会生效。
+- MCS不修改kernel启动参数，算力配额通过“上报受限核数”实现，需要上层框架按`rtGetAiCoreCount`/`rtGetDeviceInfo`的返回值进行host侧tiling和并发控制才会生效。
 - 显存配额按vNPU粒度控制，通过DCMI聚合当前vNPU内所有进程的实际显存用量，不使用进程本地累计值。
 - MCS动态库运行依赖libboundscheck，并通过`dlopen`加载`libdcmi.so`查询显存用量；需确保业务环境中的DCMI库及设备查询接口可用。
 - 显存配额检查使用`/run/enpu/mcs/memctl.lock`进行互斥，MCS初始化时需要创建其父目录；优先级调度依赖`/dev/shm`共享内存，日志落盘依赖`/var/log/enpu/mcs/`目录写权限，部署时需保证进程具有相应权限。

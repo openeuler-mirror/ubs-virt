@@ -8,7 +8,7 @@ enpu-manager 通过 HTTP over UDS 的 REST API 接收 vNPU 分配/释放/查询�
 
 本文描述当前实现的 HTTP over UDS、allocation UUID 和资源查询接口。
 
-显存超分面向冷模型共享场景：多个模型部署在同一 DIE 上，显存需求总量可超过该 DIE 的 HBM 容量，但模型主要交替、间歇访问，同时活跃模型的显存需求之和不超过 HBM 容量。业务还需能够接受换入、换出的传输时延。**不支持多个大模型持续并发推理、同时活跃的显存需求超过该 DIE 的 HBM 容量，并依靠频繁交换维持运行。**此类场景可能出现时延波动或业务异常。详见 [vCANN-RT 显存超分适用场景与使用限制](../vcann-rt/README.md#适用场景与使用限制)。
+显存超分面向冷模型共享场景：多个模型部署在同一 DIE 上，显存需求总量可超过该 DIE 的 HBM 容量，但模型主要交替、间歇访问，同时活跃模型的显存需求之和不超过 HBM 容量。业务还需能够接受换入、换出的传输时延。**不支持多个大模型持续并发推理、同时活跃的显存需求超过该 DIE 的 HBM 容量，并依靠频繁交换维持运行。** 此类场景可能出现时延波动或业务异常。详见 [vCANN-RT 显存超分适用场景与使用限制](../vcann-rt/README.md#适用场景与使用限制)。
 
 ## 环境准备
 
@@ -46,9 +46,11 @@ enpu-manager 通过 HTTP over UDS 的 REST API 接收 vNPU 分配/释放/查询�
 
 ### 系统要求
 
-- **硬件**：Ascend NPU 设备（910 系列 / Ascend 950 系列）
-- **操作系统**：openEuler 24.03 LTS、Ubuntu 22.04 或兼容系统
-- **CANN**：8.5.0~9.1.0
+|项目|版本信息|
+|-----|-----|
+|**硬件**|Ascend NPU 设备（910 系列 / Ascend 950 系列）|
+|**操作系统**|openEuler 24.03 LTS、Ubuntu 22.04 或兼容系统|
+|**CANN**|8.5.0~9.1.0|
 
 ## 源码获取
 
@@ -80,19 +82,26 @@ bash deploy/build_rpm.sh
 
 ### 方式二：源码分步编译（开发调试）
 
-```shell
-# 构建核心库
-cd core
-bash make_build.sh
+1. 构建核心库
 
-# 构建独立部署二进制（enpu-manager 主进程 + enpu-cli）
-cd ../standalone
-bash build.sh
+    ```shell
+    cd core
+    bash make_build.sh
+    ```
 
-# （可选）单独构建 vCANN-RT 运行时
-cd ../../vcann-rt
-bash make_build.sh
-```
+2. 构建独立部署二进制（enpu-manager 主进程 + enpu-cli）
+
+    ```shell
+    cd ../standalone
+    bash build.sh
+    ```
+
+3. （可选）单独构建 vCANN-RT 运行时
+
+    ```shell
+    cd ../../vcann-rt
+    bash make_build.sh
+    ```
 
 **编译产物**
 
